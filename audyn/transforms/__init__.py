@@ -17,6 +17,7 @@ from .hifigan import HiFiGANMelSpectrogram
 from .hubert import HuBERTMFCC
 from .kaldi import KaldiMelSpectrogram, KaldiMFCC
 from .librosa import LibrosaMelSpectrogram
+from .madmom import MadmomShortTimeFourierTransform, MadmomSTFT
 from .muq import MuQMelSpectrogram
 from .music_tagging_transformer import MusicTaggingTransformerMelSpectrogram
 from .musicfm import MusicFMMelSpectrogram
@@ -48,6 +49,9 @@ __all__ = [
     # kaldi
     "KaldiMelSpectrogram",
     "KaldiMFCC",
+    # madmom
+    "MadmomShortTimeFourierTransform",
+    "MadmomSTFT",
     # HiFi-GAN
     "HiFiGANMelSpectrogram",
     # AST
