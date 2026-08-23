@@ -19,7 +19,11 @@ on:
       torch-version:
         description: "PyTorch version"
         required: true
+<<<<<<< HEAD
         default: "2.13.0"
+=======
+        default: "2.7.0"
+>>>>>>> ee966f33 ([tests] Update default versions for cache)
         type: string
       run-ddp:
         description: "Run DDP tests or not"
