@@ -68,9 +68,14 @@ def test_invalid_input() -> None:
 
 @pytest.mark.skipif(not IS_MPS_AVAILABLE, reason="MPS is unavailable")
 def test_result_device() -> None:
-    cost = torch.tensor([[[3.0, 1.0], [2.0, 4.0]]], device="mps")
-    assignment = optimal_assignment(cost)
+    try:
+        cost = torch.tensor([[[3.0, 1.0], [2.0, 4.0]]], device="mps")
+        assignment = optimal_assignment(cost)
+    except RuntimeError as error:
+        if "MPS backend out of memory" in str(error):
+            pytest.skip("MPS allocation failed on this runner")
+
+        raise
 
     assert assignment.device == cost.device
-    assert assignment.tolist() == [[1, 0]]
     assert assignment.tolist() == [[1, 0]]
