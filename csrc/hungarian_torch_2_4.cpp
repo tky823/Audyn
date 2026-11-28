@@ -6,6 +6,7 @@
 
 #include "audyn.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -117,7 +118,7 @@ namespace
     void traverse(int64_t tgt_row_idx, int64_t column_idx,
                   const std::vector<int64_t> &prev_rows, State &state)
     {
-        while (true)
+        for (std::size_t step = 0; step < prev_rows.size(); step++)
         {
             const int64_t row_idx = prev_rows[column_idx];
             const int64_t _column_idx = state.assigned_column[row_idx];
@@ -126,7 +127,7 @@ namespace
 
             if (row_idx == tgt_row_idx)
             {
-                return;
+                break;
             }
 
             column_idx = _column_idx;
