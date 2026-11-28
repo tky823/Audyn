@@ -5,6 +5,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from ..functional.assignment import optimal_assignment
 from ..functional.diarization import multilabel_to_powerset, powerset_to_multilabel
 
 __all__ = [
@@ -56,8 +57,11 @@ class PowersetPITLoss(nn.Module):
         else:
             raise ValueError('approximate must be "mse", "mae", "none", or a bool.')
 
-        permutations = itertools.permutations(range(num_classes))
-        permutations = torch.tensor(list(permutations), dtype=torch.long)
+        if approximate == "none":
+            permutations = itertools.permutations(range(num_classes))
+            permutations = torch.tensor(list(permutations), dtype=torch.long)
+        else:
+            permutations = None
 
         self.num_classes = num_classes
         self.max_subset = max_subset
@@ -92,24 +96,22 @@ class PowersetPITLoss(nn.Module):
             raise ValueError("input and target must have matching batch and frame dimensions.")
 
         with torch.no_grad():
-            possible_permutation_loss = []
-
             if self.approximate:
                 multilabel_input = powerset_to_multilabel(
                     input, num_classes=self.num_classes, max_subset=self.max_subset
                 )
                 multilabel_input = multilabel_input.to(dtype=input.dtype)
-
-                for permutation in self.permutations:
-                    permuted_target = target[:, permutation]
-                    elementwise_loss = self.surrogate_criterion(
-                        multilabel_input, permuted_target.to(dtype=input.dtype)
-                    )
-                    permutation_loss = elementwise_loss.mean(dim=-1)
-                    permutation_loss = permutation_loss.sum(dim=-1)
-
-                    possible_permutation_loss.append(permutation_loss)
+                _input = multilabel_input.unsqueeze(dim=2)
+                _input = _input.expand(-1, -1, self.num_classes, -1)
+                _target = target.to(dtype=input.dtype)
+                _target = _target.unsqueeze(dim=1)
+                _target = _target.expand(-1, self.num_classes, -1, -1)
+                pairwise_loss = self.surrogate_criterion(_input, _target)
+                cost = pairwise_loss.mean(dim=-1)
+                permutation = optimal_assignment(cost.float())
             else:
+                possible_permutation_loss = []
+
                 for permutation in self.permutations:
                     permuted_target = target[:, permutation]
                     powerset_target = multilabel_to_powerset(
@@ -120,9 +122,10 @@ class PowersetPITLoss(nn.Module):
 
                     possible_permutation_loss.append(permutation_loss)
 
-            possible_permutation_loss = torch.stack(possible_permutation_loss, dim=0)
-            indices = torch.argmin(possible_permutation_loss, dim=0)
-            permutation = self.permutations[indices]
+                possible_permutation_loss = torch.stack(possible_permutation_loss, dim=0)
+                indices = torch.argmin(possible_permutation_loss, dim=0)
+                permutation = self.permutations[indices]
+
             permutation = permutation.unsqueeze(dim=-1).expand_as(target)
             permuted_target = torch.gather(target, dim=1, index=permutation)
             powerset_target = multilabel_to_powerset(
