@@ -1,6 +1,9 @@
 import os
 
 import torch
+from packaging import version
+
+IS_TORCH_GE_2_4 = version.parse(torch.__version__) >= version.parse("2.4")
 
 __all__ = [
     "optimal_assignment",
@@ -42,7 +45,11 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
 
     cost = cost.contiguous()
     hungarian = _load_hungarian()
-    assignment = hungarian.hungarian(cost)
+
+    if IS_TORCH_GE_2_4:
+        assignment = torch.ops.audyn.hungarian.default(cost)
+    else:
+        assignment = hungarian.hungarian(cost)
 
     if not is_batched:
         assignment = assignment.squeeze(dim=0)
@@ -59,7 +66,8 @@ def _load_hungarian():
         from torch.utils.cpp_extension import load
 
         source_dir = os.path.join(os.path.dirname(__file__), "..", "..", "csrc")
+        source_name = "hungarian_torch_2_4.cpp" if IS_TORCH_GE_2_4 else "hungarian.cpp"
 
-        return load(name="audyn._C.hungarian", sources=[os.path.join(source_dir, "hungarian.cpp")])
+        return load(name="audyn._C.hungarian", sources=[os.path.join(source_dir, source_name)])
 
     return hungarian
