@@ -58,8 +58,8 @@ If you use MacOS, you may need to set `MACOSX_DEPLOYMENT_TARGET` during installa
 
 ### C++ extension
 
-We use [C++ extension](https://pytorch.org/tutorials/advanced/cpp_extension.html) to search monotonic alignment in some models (e.g. GlowTTS).
-To take full advantage of computational efficiency, set appropriate value of `OMP_NUM_THREADS` and `CXX` during installation:
+We use [C++ extensions](https://pytorch.org/tutorials/advanced/cpp_extension.html) for monotonic alignment search in models such as GlowTTS, minimum-cost assignment with the Hungarian algorithm, and precision, recall, and F-score computation using bipartite matching.
+Set `CXX` to select the C++ compiler during installation and `OMP_NUM_THREADS` to tune CPU parallelism:
 
 ```shell
 # In Audyn/
