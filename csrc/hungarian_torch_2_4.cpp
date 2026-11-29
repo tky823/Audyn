@@ -186,7 +186,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m)
 {
 }
 
-TORCH_LIBRARY(audyn, m)
+TORCH_LIBRARY_FRAGMENT(audyn, m)
 {
     m.def("hungarian(Tensor cost) -> Tensor");
 }
