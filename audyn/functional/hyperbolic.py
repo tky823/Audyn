@@ -19,12 +19,12 @@ def mobius_add(
     """Apply Mobius addition.
 
     Args:
-        input (torch.Tensor): Vectors of shape (*, num_features).
-        other (torch.Tensor): Vectors of shape (*, num_features).
+        input (torch.Tensor): Vectors of shape ``(*, num_features)``.
+        other (torch.Tensor): Vectors of shape ``(*, num_features)``.
         curvature (float or torch.Tensor): Secctional curvature. Default: ``-1``.
 
     Returns:
-        torch.Tensor: Vectors of shape (*, num_features).
+        torch.Tensor: Vectors of shape ``(*, num_features)``.
 
     """
     assert dim == -1, "Only dim=-1 is supported."
@@ -90,12 +90,12 @@ def mobius_sub(
     """Apply Mobius subtraction.
 
     Args:
-        input (torch.Tensor): Vectors of shape (*, num_features).
-        other (torch.Tensor): Vectors of shape (*, num_features).
+        input (torch.Tensor): Vectors of shape ``(*, num_features)``.
+        other (torch.Tensor): Vectors of shape ``(*, num_features)``.
         curvature (float or torch.Tensor): Negative curvature.
 
     Returns:
-        torch.Tensor: Vectors of shape (*, num_features).
+        torch.Tensor: Vectors of shape ``(*, num_features)``.
 
     """
     return mobius_add(input, -other, curvature=curvature, dim=dim, eps=eps)
@@ -111,12 +111,12 @@ def mobius_scalar_mul(
     """Apply scalar Mobius multiplication.
 
     Args:
-        input (torch.Tensor): Vectors of shape (*, num_features).
-        scalar (float or torch.Tensor): Float scalar or scalars of shape (*,).
+        input (torch.Tensor): Vectors of shape ``(*, num_features)``.
+        scalar (float or torch.Tensor): Float scalar or scalars of shape ``(*,)``.
         curvature (float or torch.Tensor): Secctional curvature. Default: ``-1``.
 
     Returns:
-        torch.Tensor: Vectors of shape (*, num_features).
+        torch.Tensor: Vectors of shape ``(*, num_features)``.
 
     """
     assert dim == -1, "Only dim=-1 is supported."

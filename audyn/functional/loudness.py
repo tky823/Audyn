@@ -17,13 +17,13 @@ def compute_loudness(
     """Compute loudness of waveform based on ITU-R BS.1770-4.
 
     Args:
-        waveform (torch.Tensor): Waveform of shape (*, num_channels, timesteps).
+        waveform (torch.Tensor): Waveform of shape ``(*, num_channels, timesteps)``.
             ``num_channels`` can be 1 (monaural) or 2 (stereo).
         sample_rate (int): Sample rate of waveform.
         block_size (float): Block size in seconds. Default: ``0.4``.
 
     Returns:
-        torch.Tensor: Loudness in dB LUFS of shape (*,).
+        torch.Tensor: Loudness in dB LUFS of shape ``(*,)``.
 
     """
     assert waveform.dim() >= 2, "Waveform must have at least 2 dimensions."
@@ -85,15 +85,15 @@ def normalize_by_loudness(
     """Normalize waveform by target loudness level.
 
     Args:
-        waveform (torch.Tensor): Waveform of shape (*, num_channels, timesteps).
+        waveform (torch.Tensor): Waveform of shape ``(*, num_channels, timesteps)``.
             ``num_channels`` can be 1 (monaural) or 2 (stereo).
         sample_rate (int): Sample rate of waveform.
         loudness (float or torch.Tensor): Target loudness in Loudness Units Full Scale (LUFS).
-            Shape of (*,) is also supported if ``loudness`` is ``torch.Tensor``.
+            Shape of ``(*,)`` is also supported if ``loudness`` is ``torch.Tensor``.
         block_size (float): Block size in seconds to compute loudness. Default: ``0.4``.
 
     Returns:
-        torch.Tensor: Normalized waveform of shape (*, num_channels, timesteps).
+        torch.Tensor: Normalized waveform of shape ``(*, num_channels, timesteps)``.
 
     """
     assert waveform.dim() >= 2, "Waveform must have at least 2 dimensions."

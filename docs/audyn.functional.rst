@@ -19,5 +19,4 @@ Submodules
    audyn.functional.loudness
    audyn.functional.melspectrogram
    audyn.functional.poincare
-   audyn.functional.retention
    audyn.functional.vector_quantization

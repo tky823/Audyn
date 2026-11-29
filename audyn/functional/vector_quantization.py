@@ -15,15 +15,15 @@ def quantize_vector(
     """Apply vector quantization proposed in VQ-VAE.
 
     Args:
-        input (torch.Tensor): Latent feature of shape (batch_size, embedding_dim, *).
+        input (torch.Tensor): Latent feature of shape ``(batch_size, embedding_dim, *)``.
         weight (torch.Tensor): Embeddings in codebook of shape
             (codebook_size, embedding_dim).
 
     Returns:
         tuple: Tuple containing:
 
-            - torch.Tensor: Quantized embeddings of shape (batch_size, embedding_dim, *).
-            - torch.LongTensor: Indices of indices in codebook of shape (batch_size, *).
+            - torch.Tensor: Quantized embeddings of shape ``(batch_size, embedding_dim, *)``.
+            - torch.LongTensor: Indices of indices in codebook of shape ``(batch_size, *)``.
 
     """
     n_dims = input.dim()
@@ -61,7 +61,7 @@ def quantize_gumbel_vector(
     """Apply Gumbel vector quantization.
 
     Args:
-        logit (torch.Tensor): Logit of shape (batch_size, codebook_size, *).
+        logit (torch.Tensor): Logit of shape ``(batch_size, codebook_size, *)``.
         weight (torch.Tensor): Embeddings in codebook of shape
             (codebook_size, embedding_dim).
         temperature (float): Temperature parameter. Default: ``1``.
@@ -69,8 +69,8 @@ def quantize_gumbel_vector(
     Returns:
         tuple: Tuple containing:
 
-            - torch.Tensor: Quantized embeddings of shape (batch_size, embedding_dim, *).
-            - torch.LongTensor: Indices of indices in codebook of shape (batch_size, *).
+            - torch.Tensor: Quantized embeddings of shape ``(batch_size, embedding_dim, *)``.
+            - torch.LongTensor: Indices of indices in codebook of shape ``(batch_size, *)``.
 
     """
     n_dims = logit.dim()
@@ -106,7 +106,7 @@ def quantize_residual_vector(
     """Apply vector quantization proposed in VQ-VAE.
 
     Args:
-        input (torch.Tensor): Latent feature of shape (batch_size, embedding_dim, *).
+        input (torch.Tensor): Latent feature of shape ``(batch_size, embedding_dim, *)``.
         weight (torch.Tensor or list): Embeddings in codebooks. Following two types are supported.
             - Stacked codebooks of shape (num_layers, codebook_size, embedding_dim)
             - List of codebooks. Shape of each item is (codebook_size, embedding_dim).
@@ -115,11 +115,11 @@ def quantize_residual_vector(
         tuple: Tuple of tensors containing:
 
             - torch.Tensor: Quantized embeddings of shape \
-                (batch_size, num_layers, embedding_dim, *).
+                ``(batch_size, num_layers, embedding_dim, *)``.
             - torch.Tensor: Residual vectors of shape \
-                (batch_size, num_layers, embedding_dim, *).
+                ``(batch_size, num_layers, embedding_dim, *)``.
             - torch.LongTensor: Indices of indices in codebook of shape \
-                (batch_size, num_layers, *).
+                ``(batch_size, num_layers, *)``.
 
     """
     if isinstance(weight, torch.Tensor):
