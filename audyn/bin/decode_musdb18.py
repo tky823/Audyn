@@ -184,53 +184,59 @@ def decode_file(mp4_path: str, wav_path: str, frames_per_chunk: int = 44100) -> 
         shutil.copy2(mp4_path, temp_mp4_path)
 
         for stream_idx, source in enumerate(["mixture"] + sources):
-            if IS_TORCHAUDIO_LT_2_9:
-                from torchaudio.io import StreamReader, StreamWriter
+            reader = None
 
-                reader = StreamReader(temp_mp4_path)
-                writer = StreamWriter(temp_wav_path.replace("SOURCE", source))
+            try:
+                if IS_TORCHAUDIO_LT_2_9:
+                    from torchaudio.io import StreamReader, StreamWriter
 
-                stream_info = reader.get_src_stream_info(stream_idx)
-                sample_rate = stream_info.sample_rate
-                num_channels = stream_info.num_channels
+                    reader = StreamReader(temp_mp4_path)
+                    writer = StreamWriter(temp_wav_path.replace("SOURCE", source))
 
-                assert sample_rate == 44100
+                    stream_info = reader.get_src_stream_info(stream_idx)
+                    sample_rate = stream_info.sample_rate
+                    num_channels = stream_info.num_channels
 
-                sample_rate = int(sample_rate)
+                    assert sample_rate == 44100
 
-                reader.add_audio_stream(
-                    frames_per_chunk=frames_per_chunk,
-                    stream_index=stream_idx,
+                    sample_rate = int(sample_rate)
+
+                    reader.add_audio_stream(
+                        frames_per_chunk=frames_per_chunk,
+                        stream_index=stream_idx,
+                    )
+                    writer.add_audio_stream(
+                        sample_rate=sample_rate,
+                        num_channels=num_channels,
+                    )
+
+                    with writer.open():
+                        for (chunk,) in reader.stream():
+                            writer.write_audio_chunk(0, chunk)
+                else:
+                    from torchcodec.decoders import AudioDecoder
+                    from torchcodec.encoders import AudioEncoder
+
+                    reader = AudioDecoder(temp_mp4_path, stream_index=stream_idx)
+
+                    samples = reader.get_all_samples()
+                    sample_rate = samples.sample_rate
+
+                    assert sample_rate == 44100
+
+                    # TODO: chunk-wise processing
+                    writer = AudioEncoder(
+                        samples.data,
+                        sample_rate=sample_rate,
+                    )
+                    writer.to_file(
+                        temp_wav_path.replace("SOURCE", source),
+                        sample_rate=sample_rate,
+                    )
+
+                shutil.copy2(
+                    temp_wav_path.replace("SOURCE", source), wav_path.replace("SOURCE", source)
                 )
-                writer.add_audio_stream(
-                    sample_rate=sample_rate,
-                    num_channels=num_channels,
-                )
-
-                with writer.open():
-                    for (chunk,) in reader.stream():
-                        writer.write_audio_chunk(0, chunk)
-            else:
-                from torchcodec.decoders import AudioDecoder
-                from torchcodec.encoders import AudioEncoder
-
-                reader = AudioDecoder(temp_mp4_path, stream_index=stream_idx)
-
-                samples = reader.get_all_samples()
-                sample_rate = samples.sample_rate
-
-                assert sample_rate == 44100
-
-                # TODO: chunk-wise processing
-                writer = AudioEncoder(
-                    samples.data,
-                    sample_rate=sample_rate,
-                )
-                writer.to_file(
-                    temp_wav_path.replace("SOURCE", source),
-                    sample_rate=sample_rate,
-                )
-
-            shutil.copy2(
-                temp_wav_path.replace("SOURCE", source), wav_path.replace("SOURCE", source)
-            )
+            finally:
+                # Release the decoder before TemporaryDirectory removes the MP4 on Windows.
+                del reader
