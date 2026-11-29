@@ -1,6 +1,10 @@
 import os
+from types import ModuleType
 
 import torch
+from packaging import version
+
+IS_TORCH_GE_2_4 = version.parse(torch.__version__) >= version.parse("2.4")
 
 __all__ = [
     "optimal_assignment",
@@ -34,7 +38,7 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
         raise ValueError("cost must have float32 dtype.")
 
     is_batched = cost.dim() == 3
-    src_device = cost.device
+    device = cost.device
     cost = cost.cpu()
 
     if not is_batched:
@@ -42,24 +46,37 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
 
     cost = cost.contiguous()
     hungarian = _load_hungarian()
-    assignment = hungarian.hungarian(cost)
+
+    if IS_TORCH_GE_2_4:
+        _hungarian = torch.ops.audyn.hungarian.default
+    else:
+        _hungarian = hungarian.hungarian
+
+    assignment = _hungarian(cost)
 
     if not is_batched:
         assignment = assignment.squeeze(dim=0)
 
-    assignment = assignment.to(src_device)
+    assignment = assignment.to(device)
 
     return assignment
 
 
-def _load_hungarian():
+def _load_hungarian() -> ModuleType:
     try:
         from .._C import hungarian
     except ImportError:
+        from os.path import dirname
+
         from torch.utils.cpp_extension import load
 
-        source_dir = os.path.join(os.path.dirname(__file__), "..", "..", "csrc")
+        source_dir = os.path.join((dirname(dirname(dirname(os.path.abspath(__file__))))), "csrc")
 
-        return load(name="audyn._C.hungarian", sources=[os.path.join(source_dir, "hungarian.cpp")])
+        if IS_TORCH_GE_2_4:
+            source_name = "hungarian_torch_2_4.cpp"
+        else:
+            source_name = "hungarian.cpp"
+
+        return load(name="audyn._C.hungarian", sources=[os.path.join(source_dir, source_name)])
 
     return hungarian

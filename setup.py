@@ -95,22 +95,30 @@ class BuildExtension(_BuildExtension):
     cpp_extensions = []
 
     if IS_TORCH_GE_2_4:
-        cpp_extensions.append(
-            {
-                "name": "audyn._C.monotonic_align",
-                "sources": [
-                    "csrc/monotonic_align_torch_2_4.cpp",
-                ],
-            },
+        cpp_extensions.extend(
+            [
+                {
+                    "name": "audyn._C.monotonic_align",
+                    "sources": ["csrc/monotonic_align_torch_2_4.cpp"],
+                },
+                {
+                    "name": "audyn._C.hungarian",
+                    "sources": ["csrc/hungarian_torch_2_4.cpp"],
+                },
+            ]
         )
     else:
-        cpp_extensions.append(
-            {
-                "name": "audyn._C.monotonic_align",
-                "sources": [
-                    "csrc/monotonic_align.cpp",
-                ],
-            },
+        cpp_extensions.extend(
+            [
+                {
+                    "name": "audyn._C.monotonic_align",
+                    "sources": ["csrc/monotonic_align.cpp"],
+                },
+                {
+                    "name": "audyn._C.hungarian",
+                    "sources": ["csrc/hungarian.cpp"],
+                },
+            ]
         )
 
     cpp_extensions.extend(
@@ -119,12 +127,6 @@ class BuildExtension(_BuildExtension):
                 "name": "audyn._C.bipartite_match",
                 "sources": [
                     "csrc/bipartite_match.cpp",
-                ],
-            },
-            {
-                "name": "audyn._C.hungarian",
-                "sources": [
-                    "csrc/hungarian.cpp",
                 ],
             },
         ]

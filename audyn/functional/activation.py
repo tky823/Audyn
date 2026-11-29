@@ -41,6 +41,7 @@ def scaled_dot_product_attention(
             disables the use of memory-efficient attention and may impact performance.
             Default: ``False``.
         **kwargs: Additional keyword arguments:
+
             - is_causal (bool, optional): If ``True``, applies a causal mask. Supported by
                 torch>=2.0.
             - scale (float, optional): Scaling factor for attention scores. Supported by
@@ -48,6 +49,7 @@ def scaled_dot_product_attention(
 
     Returns:
         tuple: Tuple of tensors containing:
+
             - torch.Tensor: Output tensor of shape (batch_size, num_heads, query_length, head_dim).
             - torch.Tensor or None: Attention weights of shape
               (batch_size, num_heads, query_length, key_length) if ``need_weights=True``,

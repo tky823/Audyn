@@ -11,3 +11,4 @@ Submodules
 
    audyn.criterion.sdr
    audyn.criterion.pit
+   audyn.criterion.diarization
