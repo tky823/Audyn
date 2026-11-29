@@ -1,7 +1,8 @@
 import math
 import os
 from numbers import Number
-from typing import Callable, List, Optional, Tuple, Union
+from types import ModuleType
+from typing import List, Optional, Tuple, Union
 
 import torch
 
@@ -10,29 +11,6 @@ __all__ = [
     "midi_to_hz",
     "hz_to_midi",
 ]
-
-
-def _load_bipartite_match() -> Callable:
-    """Load the prebuilt bipartite matcher or JIT-compile it on demand."""
-    try:
-        from ..._C import bipartite_match
-    except ImportError:
-        from os.path import dirname
-
-        from torch.utils.cpp_extension import load
-
-        source_dir = os.path.join(
-            dirname(dirname(dirname(dirname(os.path.abspath(__file__))))),
-            "csrc",
-        )
-
-        return load(
-            name="audyn._C.bipartite_match",
-            sources=[os.path.join(source_dir, "bipartite_match.cpp")],
-            extra_include_paths=[source_dir],
-        )
-
-    return bipartite_match
 
 
 def note_to_hz(note: Union[str, List[str]]) -> Union[float, List[float]]:
@@ -250,3 +228,26 @@ def compute_bipartite_match_precision_recall_fscore(
     f_score = f_score.to(src_device)
 
     return precision, recall, f_score
+
+
+def _load_bipartite_match() -> ModuleType:
+    """Load the prebuilt bipartite matcher or JIT-compile it on demand."""
+    try:
+        from ..._C import bipartite_match
+    except ImportError:
+        from os.path import dirname
+
+        from torch.utils.cpp_extension import load
+
+        source_dir = os.path.join(
+            dirname(dirname(dirname(dirname(os.path.abspath(__file__))))),
+            "csrc",
+        )
+
+        return load(
+            name="audyn._C.bipartite_match",
+            sources=[os.path.join(source_dir, "bipartite_match.cpp")],
+            extra_include_paths=[source_dir],
+        )
+
+    return bipartite_match
