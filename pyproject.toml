@@ -53,6 +53,7 @@ tests = [
 
 [project.scripts]
 audyn-parse-run-command = "audyn.bin.parse_run_command:main"
+audyn-download-librispeech = "audyn.bin.download_librispeech:main"
 audyn-download-ljspeech = "audyn.bin.download_ljspeech:main"
 audyn-download-vctk = "audyn.bin.download_vctk:main"
 audyn-download-musdb18 = "audyn.bin.download_musdb18:main"
