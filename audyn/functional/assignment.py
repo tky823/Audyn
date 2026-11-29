@@ -37,7 +37,7 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
         raise ValueError("cost must have float32 dtype.")
 
     is_batched = cost.dim() == 3
-    src_device = cost.device
+    device = cost.device
     cost = cost.cpu()
 
     if not is_batched:
@@ -54,7 +54,7 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
     if not is_batched:
         assignment = assignment.squeeze(dim=0)
 
-    assignment = assignment.to(src_device)
+    assignment = assignment.to(device)
 
     return assignment
 
