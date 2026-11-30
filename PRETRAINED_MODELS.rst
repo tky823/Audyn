@@ -171,3 +171,28 @@ MusicFM
     ...     skip_validation=False,
     ...     dataset=dataset,
     ... )
+
+MuQ
+---
+
+- The weights are extracted from the original implementation.
+- In terms of reproducibility, it is recommended to load the predefined Mel-spectrogram transform as well.
+- The model is pretrained on the Million Song Dataset (MSD).
+
+.. code-block:: python
+
+    >>> import torch
+    >>> repo = "tky823/Audyn"
+    >>> dataset = "msd"
+    >>> muq_melspectrogram = torch.hub.load(
+    ...     repo,
+    ...     "muq_melspectrogram",
+    ...     skip_validation=False,
+    ...     dataset=dataset,
+    ... )
+    >>> muq = torch.hub.load(
+    ...     repo,
+    ...     "muq",
+    ...     skip_validation=False,
+    ...     dataset=dataset,
+    ... )
