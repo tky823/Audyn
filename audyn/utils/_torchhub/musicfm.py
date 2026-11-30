@@ -14,9 +14,9 @@ __all__ = [
 
 
 def musicfm_melspectrogram(
-    dataset: int = "fma",
+    dataset: str = "fma",
 ) -> MusicFMMelSpectrogram:
-    """Build MusicTaggingTransformerMelSpectrogram.
+    """Build MusicFMMelSpectrogram.
 
     Args:
         dataset (str): Dataset in pretraining.
