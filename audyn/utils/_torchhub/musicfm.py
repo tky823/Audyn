@@ -16,13 +16,14 @@ __all__ = [
 def musicfm_melspectrogram(
     dataset: str = "fma",
 ) -> MusicFMMelSpectrogram:
-    """Build MusicFMMelSpectrogram.
+    """Build a mel-spectrogram transform for MusicFM.
 
     Args:
-        dataset (str): Dataset in pretraining.
+        dataset (str): Dataset whose normalization statistics are used.
+            Supported values are ``fma`` and ``msd``. Defaults to ``fma``.
 
     Returns:
-        MusicFMMelSpectrogram: MelSpectrogramTransform.
+        MusicFMMelSpectrogram: Mel-spectrogram transform for MusicFM.
 
     """
     transform = MusicFMMelSpectrogram.build_from_pretrained(dataset=dataset)
@@ -35,15 +36,16 @@ def musicfm(
     aggregator: Optional[nn.Module] = None,
     head: Optional[nn.Module] = None,
 ) -> MusicFM:
-    """Build MusicFM.
+    """Build a pretrained MusicFM model.
 
     Args:
-        dataset (str): Dataset in pretraining.
+        dataset (str): Pretraining dataset. Supported values are ``fma`` and ``msd``.
+            Defaults to ``fma``.
         aggregator (nn.Module, optional): Aggregator module.
         head (nn.Module, optional): Head module.
 
     Returns:
-        MusicFM: Pretrained MusicFM.
+        MusicFM: Pretrained MusicFM model.
 
     """
     if dataset == "fma":

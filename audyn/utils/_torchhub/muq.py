@@ -16,13 +16,14 @@ __all__ = [
 def muq_melspectrogram(
     dataset: str = "msd",
 ) -> MuQMelSpectrogram:
-    """Build MuQMelSpectrogram.
+    """Build a mel-spectrogram transform for MuQ.
 
     Args:
-        dataset (str): Dataset in pretraining.
+        dataset (str): Dataset whose normalization statistics are used.
+            Defaults to ``msd``.
 
     Returns:
-        MuQMelSpectrogram: MelSpectrogramTransform.
+        MuQMelSpectrogram: Mel-spectrogram transform for MuQ.
 
     """
     transform = MuQMelSpectrogram.build_from_pretrained(dataset=dataset)
@@ -35,15 +36,15 @@ def muq(
     aggregator: Optional[nn.Module] = None,
     head: Optional[nn.Module] = None,
 ) -> MuQ:
-    """Build MuQ.
+    """Build a pretrained MuQ model.
 
     Args:
-        dataset (str): Dataset in pretraining.
+        dataset (str): Pretraining dataset. Defaults to ``msd``.
         aggregator (nn.Module, optional): Aggregator module.
         head (nn.Module, optional): Head module.
 
     Returns:
-        MuQ: Pretrained MuQ.
+        MuQ: Pretrained MuQ model.
 
     """
     if dataset == "msd":

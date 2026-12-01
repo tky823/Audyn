@@ -98,10 +98,10 @@ class MusicFMMelSpectrogram(aT.MelSpectrogram):
         """Forward pass of MelSpectrogram.
 
         Args:
-            waveform (torch.Tensor): Waveform of shape (*, timesteps).
+            waveform (torch.Tensor): Waveform of shape ``(*, timesteps)``.
 
         Returns:
-            torch.Tensor: Mel-spectrogram of shape (*, n_mels, n_frames).
+            torch.Tensor: Mel-spectrogram of shape ``(*, n_mels, n_frames)``.
 
         """
         dtype = self.dtype
@@ -130,10 +130,10 @@ class MusicFMMelSpectrogram(aT.MelSpectrogram):
         """Forward pass of MelSpectrogram without normalization.
 
         Args:
-            waveform (torch.Tensor): Waveform of shape (*, timesteps).
+            waveform (torch.Tensor): Waveform of shape ``(*, timesteps)``.
 
         Returns:
-            torch.Tensor: Mel-spectrogram of shape (*, n_mels, n_frames).
+            torch.Tensor: Mel-spectrogram of shape ``(*, n_mels, n_frames)``.
 
         """
         spectrogram = super().forward(waveform)
