@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 
 import torch
 import torch.nn.functional as F
@@ -14,15 +14,19 @@ def stft(
     hop_length: int = 441,
     window: torch.Tensor = torch.hann_window,
     include_nyquist: bool = False,
+    win_length: Optional[int] = None,
 ) -> torch.Tensor:
+    if win_length is None:
+        win_length = n_fft
+
     if window is None:
         _window = window
     elif isinstance(window, torch.Tensor):
         _window = window
     elif is_callable_torch_window(window):
-        _window = window(n_fft, periodic=False)
+        _window = window(win_length, periodic=False)
     elif callable(window):
-        _window = window(n_fft)
+        _window = window(win_length)
     else:
         raise ValueError(f"Unsupported window type: {type(window)}")
 
@@ -30,13 +34,14 @@ def stft(
     num_frames = num_samples // hop_length
     left_padding = n_fft // 2
     right_padding = (num_frames - 1) * hop_length + n_fft - (num_samples + left_padding)
+
     x = F.pad(input, (left_padding, right_padding))
 
     output = torch.stft(
         x,
         n_fft=n_fft,
         hop_length=hop_length,
-        win_length=n_fft,
+        win_length=win_length,
         window=_window,
         normalized=False,
         onesided=True,
