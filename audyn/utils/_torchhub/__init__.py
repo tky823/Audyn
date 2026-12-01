@@ -1,4 +1,5 @@
 from .ast import ast_base
+from .muq import muq, muq_melspectrogram
 from .music_tagging_transformer import (
     music_tagging_transformer,
     music_tagging_transformer_melspectrogram,
@@ -16,4 +17,6 @@ __all__ = [
     "music_tagging_transformer_melspectrogram",
     "musicfm",
     "musicfm_melspectrogram",
+    "muq",
+    "muq_melspectrogram",
 ]

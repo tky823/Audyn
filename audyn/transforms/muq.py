@@ -15,7 +15,7 @@ class MuQMelSpectrogram(MusicFMMelSpectrogram):
         mean: Optional[float] = None,
         std: Optional[float] = None,
     ) -> "MuQMelSpectrogram":
-        """Build MuQMelSpectrogram from pretraind one.
+        """Build MuQMelSpectrogram from pretrained parameters.
 
         Due to lack of backward compatibility of ``torchaudio.transforms.MelSpectrogram``,
         you need to use ``build_from_pretrained`` for official implementation.
@@ -25,7 +25,7 @@ class MuQMelSpectrogram(MusicFMMelSpectrogram):
             >>> import torch
             >>> from audyn.transforms import MuQMelSpectrogram
             >>> torch.manual_seed(0)
-            >>> transform = MuQMelSpectrogram.build_from_pretrained(dataset="fma")
+            >>> transform = MuQMelSpectrogram.build_from_pretrained(dataset="msd")
             >>> sample_rate = transform.sample_rate
             >>> print(sample_rate)
             24000
@@ -36,9 +36,7 @@ class MuQMelSpectrogram(MusicFMMelSpectrogram):
 
         .. note::
 
-            Supported pretrained model names are
-                - fma
-                - msd
+            The supported dataset is ``msd``.
 
         """
         from ..utils import model_cache_dir

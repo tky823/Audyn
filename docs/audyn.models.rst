@@ -19,6 +19,8 @@ Submodules
    audyn.models.roformer
    audyn.models.bsroformer
    audyn.models.clip
+   audyn.models.musicfm
+   audyn.models.muq
 
 Classes
 -------
