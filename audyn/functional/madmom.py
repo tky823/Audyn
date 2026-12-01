@@ -16,6 +16,7 @@ def stft(
     include_nyquist: bool = False,
     win_length: Optional[int] = None,
 ) -> torch.Tensor:
+    """Compute a madmom-style STFT from a Tensor shaped ``(*, timesteps)``."""
     if win_length is None:
         win_length = n_fft
 
@@ -35,7 +36,9 @@ def stft(
     left_padding = n_fft // 2
     right_padding = (num_frames - 1) * hop_length + n_fft - (num_samples + left_padding)
 
+    batch_shape = input.shape[:-1]
     x = F.pad(input, (left_padding, right_padding))
+    x = x.reshape(-1, x.size(-1))
 
     output = torch.stft(
         x,
@@ -51,6 +54,8 @@ def stft(
 
     if not include_nyquist:
         output, _ = torch.split(output, [output.size(-2) - 1, 1], dim=-2)
+
+    output = output.reshape(*batch_shape, *output.shape[-2:])
 
     return output
 
