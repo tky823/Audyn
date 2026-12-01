@@ -27,6 +27,12 @@ Kaldi-related transforms
 .. autoclass:: audyn.transforms.KaldiMFCC
    :members: forward
 
+madmom-related transforms
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. autoclass:: audyn.transforms.MadmomSpectrogram
+   :members: forward
+
 Constant-Q transform
 ^^^^^^^^^^^^^^^^^^^^
 
