@@ -65,6 +65,8 @@ class MadmomSpectrogram(nn.Module):
             Default: ``torch.hann_window``.
         wkwargs (dict or None): Keyword arguments passed to ``window_fn``.
             For PyTorch window functions, ``periodic=False`` is used unless overridden.
+        take_log (bool): Apply ``log10(1 + x)`` after the magnitude is raised to
+            ``power``. Default: ``False``.
         include_nyquist (bool): Include the Nyquist bin. Default: ``False``.
     """
 
@@ -77,6 +79,7 @@ class MadmomSpectrogram(nn.Module):
         window_fn: Callable[[int], torch.Tensor] = torch.hann_window,
         power: Optional[float] = 1.0,
         wkwargs: Optional[Dict[str, Any]] = None,
+        take_log: bool = False,
         include_nyquist: bool = False,
     ) -> None:
         super().__init__()
@@ -109,11 +112,15 @@ class MadmomSpectrogram(nn.Module):
         if power is not None and power <= 0:
             raise ValueError("power must be positive or None")
 
+        if take_log and power is None:
+            raise ValueError("take_log requires a magnitude spectrogram (power is not None)")
+
         self.n_fft = n_fft
         self.power = power
         self.win_length = win_length
         self.hop_length = hop_length
         self.pad = pad
+        self.take_log = take_log
         self.include_nyquist = include_nyquist
         self.register_buffer("window", window)
 
@@ -135,8 +142,12 @@ class MadmomSpectrogram(nn.Module):
             return output
 
         output = torch.abs(output)
+        output = output.pow(self.power)
 
-        return output.pow(self.power)
+        if self.take_log:
+            output = torch.log10(1 + output)
+
+        return output
 
 
 class MadmomSTFT(MadmomShortTimeFourierTransform):
