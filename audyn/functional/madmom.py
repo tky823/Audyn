@@ -1,3 +1,4 @@
+import math
 from typing import Any, Optional
 
 import torch
@@ -32,7 +33,7 @@ def stft(
         raise ValueError(f"Unsupported window type: {type(window)}")
 
     num_samples = input.size(-1)
-    num_frames = num_samples // hop_length
+    num_frames = math.ceil(num_samples / hop_length)
     left_padding = n_fft // 2
     right_padding = (num_frames - 1) * hop_length + n_fft - (num_samples + left_padding)
 
