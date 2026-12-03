@@ -40,9 +40,16 @@ def test_madmom_stft() -> None:
 
     data = torch.load(path, weights_only=True)
 
-    expected_output = data["stft"]["output"]
+    expected_output = data["stft_exclude_nyquist"]["output"]
 
     stft_transform = MadmomShortTimeFourierTransform()
+    output = stft_transform(waveform)
+
+    allclose(output, expected_output, atol=1e-4)
+
+    expected_output = data["stft_include_nyquist"]["output"]
+
+    stft_transform = MadmomShortTimeFourierTransform(include_nyquist=True)
     output = stft_transform(waveform)
 
     allclose(output, expected_output, atol=1e-4)
