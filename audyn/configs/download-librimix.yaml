@@ -4,7 +4,7 @@ defaults:
 
 root: ???
 librispeech_root:
-wham_root:
+wham_noise_root:
 metadata_root:
 download_metadata: true
 unpack:

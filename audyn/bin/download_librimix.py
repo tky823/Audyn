@@ -20,14 +20,14 @@ def main(config: DictConfig) -> None:
 
         data_root="./data"
         librispeech_root="${data_root}/LibriSpeech"
-        wham_root="${data_root}/wham_noise"
+        wham_noise_root="${data_root}/wham_noise"
         download_metadata=true
         chunk_size=8192  # chunk size in byte to download
 
         audyn-download-librimix \
         root="${data_root}" \
         librispeech_root="${librispeech_root}" \
-        wham_root="${wham_root}" \
+        wham_noise_root="${wham_noise_root}" \
         download_metadata=${download_metadata} \
         chunk_size=${chunk_size}
 
@@ -40,7 +40,7 @@ def main(config: DictConfig) -> None:
 def download_librimix(config: DictConfig) -> None:
     root = config.root
     librispeech_root = config.librispeech_root
-    wham_root = config.wham_root
+    wham_noise_root = config.wham_noise_root
     metadata_root = config.metadata_root
     download_metadata = config.download_metadata
     unpack = config.unpack
@@ -87,7 +87,7 @@ def download_librimix(config: DictConfig) -> None:
     wham_noise_config = OmegaConf.create(
         {
             "root": root,
-            "wham_root": wham_root,
+            "wham_noise_root": wham_noise_root,
             "unpack": unpack,
             "chunk_size": chunk_size,
         }

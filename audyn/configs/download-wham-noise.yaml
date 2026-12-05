@@ -3,6 +3,6 @@ defaults:
   - _self_
 
 root: ???
-wham_root:
+wham_noise_root:
 unpack:
 chunk_size:

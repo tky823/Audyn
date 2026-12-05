@@ -17,13 +17,13 @@ def main(config: DictConfig) -> None:
     .. code-block:: shell
 
         data_root="./data"  # root directory to save .zip file.
-        wham_root="${data_root}/wham_noise"
+        wham_noise_root="${data_root}/wham_noise"
         unpack=true  # unpack .zip or not
         chunk_size=8192  # chunk size in byte to download
 
         audyn-download-wham-noise \
         root="${data_root}" \
-        wham_root="${wham_root}" \
+        wham_noise_root="${wham_noise_root}" \
         unpack=${unpack} \
         chunk_size=${chunk_size}
 
@@ -33,7 +33,7 @@ def main(config: DictConfig) -> None:
 
 def download_wham_noise(config: DictConfig) -> None:
     root = config.root
-    wham_root = config.wham_root
+    wham_noise_root = config.wham_noise_root
     unpack = config.unpack
     chunk_size = config.chunk_size
 
@@ -53,10 +53,10 @@ def download_wham_noise(config: DictConfig) -> None:
     if chunk_size <= 0:
         raise ValueError("chunk_size must be positive.")
 
-    if wham_root is None:
-        wham_root = os.path.join(root, default_name)
+    if wham_noise_root is None:
+        wham_noise_root = os.path.join(root, default_name)
 
-    if unpack and os.path.isdir(wham_root):
+    if unpack and os.path.isdir(wham_noise_root):
         return
 
     os.makedirs(root, exist_ok=True)
@@ -66,7 +66,7 @@ def download_wham_noise(config: DictConfig) -> None:
         _download_wham(url, archive_path, chunk_size=chunk_size)
 
     if unpack:
-        _unpack_zip(archive_path, wham_root)
+        _unpack_zip(archive_path, wham_noise_root)
 
 
 def _download_wham(url: str, path: str, chunk_size: int = DEFAULT_CHUNK_SIZE) -> None:
@@ -80,7 +80,7 @@ def _download_wham(url: str, path: str, chunk_size: int = DEFAULT_CHUNK_SIZE) ->
             os.remove(temp_path)
 
 
-def _unpack_zip(path: str, wham_root: str) -> None:
+def _unpack_zip(path: str, wham_noise_root: str) -> None:
     with tempfile.TemporaryDirectory() as temp_dir:
         with zipfile.ZipFile(path) as archive:
             archive.extractall(temp_dir)
@@ -90,5 +90,5 @@ def _unpack_zip(path: str, wham_root: str) -> None:
         if not os.path.isdir(extracted):
             raise ValueError("WHAM archive does not contain wham_noise directory.")
 
-        os.makedirs(os.path.dirname(os.path.abspath(wham_root)), exist_ok=True)
-        shutil.move(extracted, wham_root)
+        os.makedirs(os.path.dirname(os.path.abspath(wham_noise_root)), exist_ok=True)
+        shutil.move(extracted, wham_noise_root)
