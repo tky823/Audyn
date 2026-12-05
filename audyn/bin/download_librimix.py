@@ -31,7 +31,7 @@ def main(config: DictConfig) -> None:
         download_metadata=${download_metadata} \
         chunk_size=${chunk_size}
 
-    This command does not generate Libri2Mix or Libri3Mix audio.
+    This command does not generate LibriMix audio.
 
     """
     download_librimix(config)
