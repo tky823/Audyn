@@ -37,8 +37,7 @@ def main(config: DictConfig) -> None:
         root="${data_root}" \
         librispeech_root="${librispeech_root}" \
         wham_root="${wham_root}" \
-        librimix_root=
-        metadata_root=
+        librimix_root="${librimix_root}" \
         num_sources=${num_sources} \
         sample_rate=${sample_rate} \
         mode=${mode}
