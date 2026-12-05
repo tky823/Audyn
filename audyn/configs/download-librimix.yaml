@@ -1,0 +1,10 @@
+defaults:
+  - config
+  - _self_
+
+root: ???
+librispeech_root:
+wham_root:
+metadata_root:
+download_metadata: true
+chunk_size:
