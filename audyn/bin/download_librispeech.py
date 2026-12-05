@@ -19,14 +19,12 @@ def main(config: DictConfig) -> None:
 
         data_root="./data"  # root directory to save .tar.gz files.
         librispeech_root="${data_root}/LibriSpeech"
-        subsets="[dev-clean,train-clean-100]"
         unpack=true  # unpack .tar.gz or not
         chunk_size=8192  # chunk size in byte to download
 
         audyn-download-librispeech \
             root="${data_root}" \
             librispeech_root="${librispeech_root}" \
-            subsets="${subsets}" \
             unpack=${unpack} \
             chunk_size=${chunk_size}
 
