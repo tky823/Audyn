@@ -43,6 +43,7 @@ def download_librimix(config: DictConfig) -> None:
     wham_root = config.wham_root
     metadata_root = config.metadata_root
     download_metadata = config.download_metadata
+    unpack = config.unpack
     chunk_size = config.chunk_size
 
     metadata_url = "https://github.com/tky823/Audyn/releases/download/v0.4.0/librimix_metadata.zip"
@@ -79,7 +80,7 @@ def download_librimix(config: DictConfig) -> None:
             "root": root,
             "librispeech_root": librispeech_root,
             "subsets": subsets,
-            "unpack": True,
+            "unpack": unpack,
             "chunk_size": chunk_size,
         }
     )
@@ -87,7 +88,7 @@ def download_librimix(config: DictConfig) -> None:
         {
             "root": root,
             "wham_root": wham_root,
-            "unpack": True,
+            "unpack": unpack,
             "chunk_size": chunk_size,
         }
     )
