@@ -10,7 +10,7 @@ from ..utils._hydra import main as audyn_main
 from ..utils.data.download import DEFAULT_CHUNK_SIZE, download_file
 
 
-@audyn_main(config_name="download-wham")
+@audyn_main(config_name="download-wham-noise")
 def main(config: DictConfig) -> None:
     """Download WHAM! noise dataset.
 
@@ -21,17 +21,17 @@ def main(config: DictConfig) -> None:
         unpack=true  # unpack .zip or not
         chunk_size=8192  # chunk size in byte to download
 
-        audyn-download-wham \
+        audyn-download-wham-noise \
         root="${data_root}" \
         wham_root="${wham_root}" \
         unpack=${unpack} \
         chunk_size=${chunk_size}
 
     """
-    download_wham(config)
+    download_wham_noise(config)
 
 
-def download_wham(config: DictConfig) -> None:
+def download_wham_noise(config: DictConfig) -> None:
     root = config.root
     wham_root = config.wham_root
     unpack = config.unpack

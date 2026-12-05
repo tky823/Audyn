@@ -9,7 +9,7 @@ from ..utils._github import download_file_from_github_release
 from ..utils._hydra import main as audyn_main
 from ..utils.data.download import DEFAULT_CHUNK_SIZE
 from .download_librispeech import download_librispeech
-from .download_wham import download_wham
+from .download_wham_noise import download_wham_noise
 
 
 @audyn_main(config_name="download-librimix")
@@ -84,7 +84,7 @@ def download_librimix(config: DictConfig) -> None:
             "chunk_size": chunk_size,
         }
     )
-    wham_config = OmegaConf.create(
+    wham_noise_config = OmegaConf.create(
         {
             "root": root,
             "wham_root": wham_root,
@@ -93,7 +93,7 @@ def download_librimix(config: DictConfig) -> None:
         }
     )
     download_librispeech(librispeech_config)
-    download_wham(wham_config)
+    download_wham_noise(wham_noise_config)
 
     if not download_metadata or not missing:
         return
