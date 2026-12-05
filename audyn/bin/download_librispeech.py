@@ -115,11 +115,20 @@ def _unpack_targz(path: str, librispeech_root: str, subset: str) -> None:
     with tempfile.TemporaryDirectory(dir=librispeech_root) as temp_dir:
         with tarfile.open(path, "r:gz") as archive:
             prefix = f"LibriSpeech/{subset}/"
+            metadata_files = (
+                "LICENSE.TXT",
+                "README.TXT",
+                "CHAPTERS.TXT",
+                "SPEAKERS.TXT",
+                "BOOKS.TXT",
+            )
             members = archive.getmembers()
 
             for member in members:
                 name = member.name.removeprefix("./")
-                allowed_root = name in ("LibriSpeech", f"LibriSpeech/{subset}")
+                allowed_root = name in ("LibriSpeech", f"LibriSpeech/{subset}") or name in (
+                    f"LibriSpeech/{filename}" for filename in metadata_files
+                )
 
                 if not allowed_root and not name.startswith(prefix):
                     raise ValueError(f"Unexpected path in LibriSpeech archive: {member.name}")
@@ -144,3 +153,10 @@ def _unpack_targz(path: str, librispeech_root: str, subset: str) -> None:
                 raise FileExistsError(f"Destination already exists: {destination}")
 
         shutil.move(extracted, destination)
+
+        for filename in metadata_files:
+            source = os.path.join(temp_dir, "LibriSpeech", filename)
+            target = os.path.join(librispeech_root, filename)
+
+            if os.path.isfile(source) and not os.path.exists(target):
+                shutil.move(source, target)
