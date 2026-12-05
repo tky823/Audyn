@@ -96,7 +96,7 @@ def download_librispeech(config: DictConfig) -> None:
 
 
 def _download_librispeech(url: str, path: str, chunk_size: int = DEFAULT_CHUNK_SIZE) -> None:
-    temp_path = path + str(uuid.uuid4())[:8] + ".part"
+    temp_path = path + str(uuid.uuid4())[:8]
 
     try:
         download_file(url, temp_path, chunk_size=chunk_size)
