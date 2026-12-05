@@ -23,10 +23,10 @@ def main(config: DictConfig) -> None:
         chunk_size=8192  # chunk size in byte to download
 
         audyn-download-librispeech \
-            root="${data_root}" \
-            librispeech_root="${librispeech_root}" \
-            unpack=${unpack} \
-            chunk_size=${chunk_size}
+        root="${data_root}" \
+        librispeech_root="${librispeech_root}" \
+        unpack=${unpack} \
+        chunk_size=${chunk_size}
 
     Supported subsets are dev-clean, dev-other, test-clean, test-other,
     train-clean-100, train-clean-360, and train-other-500.
