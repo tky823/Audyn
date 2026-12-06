@@ -282,8 +282,7 @@ class MadmomMelSpectrogram(aT.MelSpectrogram):
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Return Mel bands from a waveform shaped ``(..., time)``."""
-        spectrogram = self.spectrogram(input)
-        output = self.mel_scale(spectrogram)
+        output = super().forward(input)
 
         if self.take_log:
             output = torch.log10(1 + output)
