@@ -30,13 +30,13 @@ def main(config: DictConfig) -> None:
 
         data_root="./data"
         librispeech_root="${data_root}/LibriSpeech"
-        wham_root="${data_root}/wham_noise"
+        wham_noise_root="${data_root}/wham_noise"
         librimix_root="${data_root}/Libri${num_sources}Mix"
 
         audyn-generate-librimix \
         root="${data_root}" \
         librispeech_root="${librispeech_root}" \
-        wham_root="${wham_root}" \
+        wham_noise_root="${wham_noise_root}" \
         librimix_root="${librimix_root}" \
         num_sources=${num_sources} \
         sample_rate=${sample_rate} \
@@ -90,7 +90,7 @@ def generate_librimix(config: DictConfig) -> None:
         raise ValueError(f"Unsupported mixture type: {mixture_type}")
 
     librispeech_root = config.librispeech_root or os.path.join(root, "LibriSpeech")
-    wham_root = config.wham_root or os.path.join(root, "wham_noise")
+    wham_noise_root = config.wham_noise_root or os.path.join(root, "wham_noise")
     librimix_root = config.librimix_root or os.path.join(root, "LibriMix")
     metadata_root = config.metadata_root
 
@@ -152,7 +152,7 @@ def generate_librimix(config: DictConfig) -> None:
 
         _generate_subset(
             librispeech_root,
-            wham_root,
+            wham_noise_root,
             audio_root,
             metadata_path,
             num_sources,
@@ -164,7 +164,7 @@ def generate_librimix(config: DictConfig) -> None:
 
 def _generate_subset(
     librispeech_root: str,
-    wham_root: str,
+    wham_noise_root: str,
     audio_root: str,
     metadata_path: str,
     num_sources: int,
