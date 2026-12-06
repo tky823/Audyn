@@ -26,7 +26,7 @@ jobs:
   package:
     name: Run package tests
     runs-on: ${{ inputs.os }}
-    timeout-minutes: 180
+    timeout-minutes: ${{ startsWith(inputs.os, 'ubuntu-') && 60 || 180 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
