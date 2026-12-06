@@ -2,7 +2,7 @@ Commands
 ========
 
 Download LibriSpeech dataset
----------------------------
+----------------------------
 
 You can download selected LibriSpeech subsets by ``audyn-download-librispeech``.
 
