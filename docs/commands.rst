@@ -1,6 +1,30 @@
 Commands
 ========
 
+Download LibriSpeech dataset
+----------------------------
+
+You can download selected LibriSpeech subsets by ``audyn-download-librispeech``.
+
+.. code-block:: shell
+
+    data_root="./data"  # root directory to save .tar.gz files.
+    librispeech_root="${data_root}/LibriSpeech"
+    unpack=true  # unpack .tar.gz or not
+    chunk_size=8192  # chunk size in byte to download
+
+    audyn-download-librispeech \
+    root="${data_root}" \
+    librispeech_root="${librispeech_root}" \
+    unpack=${unpack} \
+    chunk_size=${chunk_size}
+
+Archives are saved in ``root``. With ``unpack=true``, each selected subset is
+extracted under ``librispeech_root`` (``root/LibriSpeech`` by default). Set
+``unpack=false`` to download archives only. Rerunning the command skips subsets
+that are already extracted.
+
+
 Download LJSpeech dataset
 -------------------------
 

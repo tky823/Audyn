@@ -1,0 +1,8 @@
+defaults:
+  - config
+  - _self_
+
+root: ???
+wham_noise_root:
+unpack:
+chunk_size:

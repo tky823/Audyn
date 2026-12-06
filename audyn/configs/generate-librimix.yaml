@@ -1,0 +1,19 @@
+defaults:
+  - config
+  - _self_
+
+root: ???
+librispeech_root:
+wham_noise_root:
+librimix_root:
+metadata_root:
+
+num_sources: 2
+sample_rate: 16000
+mode: min
+subsets:
+  - train-clean-100
+  - train-clean-360
+  - dev-clean
+  - test-clean
+mixture_type: mix_clean

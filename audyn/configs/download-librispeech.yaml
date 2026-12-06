@@ -1,0 +1,16 @@
+defaults:
+  - config
+  - _self_
+
+root: ???
+subsets:
+  - train-clean-100
+  - train-clean-360
+  - train-other-500
+  - dev-clean
+  - dev-other
+  - test-clean
+  - test-other
+librispeech_root:
+unpack:
+chunk_size:

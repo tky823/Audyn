@@ -53,6 +53,7 @@ tests = [
 
 [project.scripts]
 audyn-parse-run-command = "audyn.bin.parse_run_command:main"
+audyn-download-librispeech = "audyn.bin.download_librispeech:main"
 audyn-download-ljspeech = "audyn.bin.download_ljspeech:main"
 audyn-download-vctk = "audyn.bin.download_vctk:main"
 audyn-download-musdb18 = "audyn.bin.download_musdb18:main"
@@ -60,6 +61,9 @@ audyn-decode-musdb18 = "audyn.bin.decode_musdb18:main"
 audyn-download-fsd50k = "audyn.bin.download_fsd50k:main"
 audyn-download-lsx = "audyn.bin.download_lsx:main"
 audyn-download-dnr = "audyn.bin.download_dnr:main"
+audyn-download-wham-noise = "audyn.bin.download_wham_noise:main"
+audyn-download-librimix = "audyn.bin.download_librimix:main"
+audyn-generate-librimix = "audyn.bin.generate_librimix:main"
 audyn-download-mtg-jamendo = "audyn.bin.download_mtg_jamendo:main"
 audyn-download-fma = "audyn.bin.download_fma:main"
 audyn-download-openmic2018 = "audyn.bin.download_openmic2018:main"
