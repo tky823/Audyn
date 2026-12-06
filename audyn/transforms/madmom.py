@@ -139,6 +139,7 @@ class MadmomSpectrogram(nn.Module):
             include_nyquist=self.include_nyquist,
             win_length=self.win_length,
         )
+
         if self.power is None:
             return output
 
@@ -205,19 +206,19 @@ class MadmomMelSpectrogram(aT.MelSpectrogram):
         n_fft (int): FFT size. Default: ``2048``.
         win_length (int or None): Window length. ``None`` uses ``n_fft``.
         hop_length (int): Samples between frames. Default: ``441``.
+        f_min (float): Lower frequency in Hz. Default: ``30``.
+        f_max (float): Upper frequency in Hz. Default: ``17000``.
         pad (int): Extra zero padding on each side. Default: ``0``.
+        n_mels (int): Requested Mel bands. Default: ``40``.
         window_fn (callable): Function creating the STFT window.
         power (float): Exponent applied to the STFT magnitude before filtering.
             Default: ``1`` (madmom's magnitude spectrogram).
         wkwargs (dict or None): Keyword arguments passed to ``window_fn``.
-        take_log (bool): Apply ``log10(1 + x)`` after Mel filtering.
-        include_nyquist (bool): Include the Nyquist bin. Default: ``False``.
-        num_bands (int): Requested Mel bands. Default: ``40``.
-        fmin (float): Lower frequency in Hz. Default: ``30``.
-        fmax (float): Upper frequency in Hz. Default: ``17000``.
         norm (str or None): ``"madmom"`` normalizes each discrete filter to
             sum to one; ``None`` leaves the weights unchanged. Default: ``"madmom"``.
         mel_scale (str, optional): Scale to use. Only 'htk' is supported.
+        take_log (bool): Apply ``log10(1 + x)`` after Mel filtering.
+        include_nyquist (bool): Include the Nyquist bin. Default: ``False``.
     """
 
     def __init__(
@@ -226,28 +227,28 @@ class MadmomMelSpectrogram(aT.MelSpectrogram):
         n_fft: int = 2048,
         win_length: Optional[int] = None,
         hop_length: int = 441,
+        f_min: float = 30.0,
+        f_max: float = 17000.0,
         pad: int = 0,
+        n_mels: int = 40,
         window_fn: Callable[[int], torch.Tensor] = torch.hann_window,
         power: float = 1.0,
         wkwargs: Optional[Dict[str, Any]] = None,
-        take_log: bool = False,
-        include_nyquist: bool = False,
-        num_bands: int = 40,
-        fmin: float = 30.0,
-        fmax: float = 17000.0,
         norm: Optional[str] = "madmom",
         mel_scale: str = "htk",
+        take_log: bool = False,
+        include_nyquist: bool = False,
     ) -> None:
         super(aT.MelSpectrogram, self).__init__()
 
         if sample_rate <= 0:
             raise ValueError("sample_rate must be positive")
 
-        if num_bands <= 0:
-            raise ValueError("num_bands must be positive")
+        if n_mels <= 0:
+            raise ValueError("n_mels must be positive")
 
-        if not 0 <= fmin < fmax:
-            raise ValueError("fmin and fmax must satisfy 0 <= fmin < fmax")
+        if not 0 <= f_min < f_max:
+            raise ValueError("f_min and f_max must satisfy 0 <= f_min < f_max")
 
         if power is None:
             raise ValueError("power must be positive for a Mel spectrogram")
@@ -264,18 +265,18 @@ class MadmomMelSpectrogram(aT.MelSpectrogram):
             include_nyquist=include_nyquist,
         )
         self.mel_scale = MadmomMelScale(
-            n_mels=num_bands,
+            n_mels=n_mels,
             sample_rate=sample_rate,
-            f_min=fmin,
-            f_max=fmax,
+            f_min=f_min,
+            f_max=f_max,
             n_stft=n_fft // 2 + int(include_nyquist),
             norm=norm,
             mel_scale=mel_scale,
         )
         self.sample_rate = sample_rate
-        self.num_bands = num_bands
-        self.fmin = fmin
-        self.fmax = fmax
+        self.n_mels = n_mels
+        self.f_min = f_min
+        self.f_max = f_max
         self.norm = norm
         self.take_log = take_log
 
