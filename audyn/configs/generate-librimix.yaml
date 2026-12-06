@@ -12,8 +12,8 @@ num_sources: 2
 sample_rate: 16000
 mode: min
 subsets:
-  - dev-clean
-  - test-clean
   - train-clean-100
   - train-clean-360
+  - dev-clean
+  - test-clean
 mixture_type: mix_clean
