@@ -35,7 +35,7 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
       - name: Restore cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/audyn
@@ -213,7 +213,7 @@ jobs:
         with:
           python-version: ${{ inputs.python-version }}
       - name: Restore cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/audyn
