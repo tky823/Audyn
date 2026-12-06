@@ -30,7 +30,18 @@ Kaldi-related transforms
 madmom-related transforms
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. autoclass:: audyn.transforms.MadmomShortTimeFourierTransform
+   :members: forward
+
+.. autoclass:: audyn.transforms.MadmomSTFT
+
 .. autoclass:: audyn.transforms.MadmomSpectrogram
+   :members: forward
+
+.. autoclass:: audyn.transforms.MadmomMelScale
+   :members: forward
+
+.. autoclass:: audyn.transforms.MadmomMelSpectrogram
    :members: forward
 
 Constant-Q transform
