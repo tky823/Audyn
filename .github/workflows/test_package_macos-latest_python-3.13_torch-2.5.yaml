@@ -1,4 +1,4 @@
-name: macos-latest/3.13/2.3
+name: macos-latest/3.13/2.5
 on:
   push:
     branches:
@@ -11,7 +11,7 @@ jobs:
     uses: ./.github/workflows/test_package_macos-latest.yaml
     with:
       python-version: "3.13"
-      torch-version: "2.3.0"
+      torch-version: "2.5.0"
       run-ddp: false
     secrets:
       ACCESS_TOKEN: ${{ secrets.ACCESS_TOKEN }}
