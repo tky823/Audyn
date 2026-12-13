@@ -19,6 +19,13 @@ from ..utils._hydra import main as audyn_main
 from ..utils.data.download import DEFAULT_CHUNK_SIZE
 from ..utils.logging import get_logger
 
+try:
+    from tqdm import tqdm
+
+    IS_TQDM_AVAILABLE = True
+except ImportError:
+    IS_TQDM_AVAILABLE = False
+
 
 @audyn_main(config_name="generate-librimix")
 def main(config: DictConfig) -> None:
@@ -218,7 +225,14 @@ def _generate_subset(
             os.makedirs(os.path.join(temp_root, name))
 
         with open(metadata_path, newline="") as metadata_file:
-            for row in csv.DictReader(metadata_file):
+            rows = csv.DictReader(metadata_file)
+
+            if IS_TQDM_AVAILABLE:
+                pbar = tqdm(rows, desc=f"Generating audio ({subset_name})", unit="mixture")
+            else:
+                pbar = rows
+
+            for row in pbar:
                 mix_id = row["mixture_ID"]
                 sources = []
 
@@ -351,6 +365,23 @@ def _gather_noises(wham_noise_root: str, subset: str) -> list[str]:
     return noises
 
 
+def _gain_for_target_loudness(waveform: torch.Tensor, target: float, path: str) -> float:
+    loudness = aF.loudness(waveform, 16000)
+    loudness = loudness.item()
+
+    if not math.isfinite(loudness):
+        raise ValueError(f"Cannot normalize silent or invalid audio: {path}")
+
+    gain = 10 ** ((target - loudness) / 20)
+    peak = waveform.abs().max()
+    peak = peak.item()
+
+    if peak * gain >= 1:
+        gain = 0.9 / peak
+
+    return gain
+
+
 def _create_metadata(
     subset: str,
     metadata_path: str,
@@ -396,6 +427,11 @@ def _create_metadata(
     attempts = 0
     max_attempts = 100 * num_mixtures
 
+    if IS_TQDM_AVAILABLE:
+        pbar = tqdm(total=num_mixtures, desc=f"Creating metadata ({subset})", unit="mixture")
+    else:
+        pbar = None
+
     while len(rows) < num_mixtures and attempts < max_attempts:
         attempts += 1
         speaker_indices = torch.randperm(len(speaker_ids), generator=generator)
@@ -432,7 +468,11 @@ def _create_metadata(
         else:
             mix_id = original_id
 
-        waveforms = []
+        noise_index = torch.randint(len(noises), (), generator=generator)
+        noise_index = noise_index.item()
+        noise_item = noises[noise_index]
+        mixture = None
+        gains = []
 
         for item in selected:
             path = os.path.join(librispeech_root, item["path"])
@@ -441,12 +481,23 @@ def _create_metadata(
             if sample_rate != 16000 or waveform.size(-1) < 6400:
                 raise ValueError(f"Expected at least 0.4 seconds of 16 kHz audio: {path}")
 
-            waveforms.append(waveform[:1])
+            waveform = waveform[:1]
+            target = (-33 + 8 * torch.rand((), generator=generator)).item()
+            gain = _gain_for_target_loudness(waveform, target, path)
+            gains.append(gain)
+            source = waveform[0] * gain
 
-        longest_length = max(waveform.size(-1) for waveform in waveforms)
-        noise_index = torch.randint(len(noises), (), generator=generator)
-        noise_index = noise_index.item()
-        noise_item = noises[noise_index]
+            if mixture is None:
+                mixture = source
+            else:
+                if mixture.size(-1) < source.size(-1):
+                    mixture = F.pad(mixture, (0, source.size(-1) - mixture.size(-1)))
+                elif source.size(-1) < mixture.size(-1):
+                    source = F.pad(source, (0, mixture.size(-1) - source.size(-1)))
+
+                mixture += source
+
+        longest_length = mixture.size(-1)
         noise_path = os.path.join(wham_noise_root, noise_item)
         noise, noise_rate = torchaudio.load(noise_path)
 
@@ -461,42 +512,10 @@ def _create_metadata(
         if noise.size(-1) < longest_length:
             noise = F.pad(noise, (0, longest_length - noise.size(-1)))
 
-        waveforms.append(noise)
         seen.add(key)
-
-        gains = []
-        normalized = []
-
-        for index, waveform in enumerate(waveforms):
-            loudness = aF.loudness(waveform, 16000)
-            loudness = loudness.item()
-
-            if not math.isfinite(loudness):
-                raise ValueError("Cannot normalize silent or invalid LibriSpeech audio.")
-
-            if index == num_sources:
-                target = -38 + 8 * torch.rand((), generator=generator)
-            else:
-                target = -33 + 8 * torch.rand((), generator=generator)
-
-            target = target.item()
-            gain = 10 ** ((target - loudness) / 20)
-            peak = waveform.abs().max()
-            peak = peak.item()
-
-            if peak * gain >= 1:
-                gain = 0.9 / peak
-
-            gains.append(gain)
-            normalized.append(waveform.squeeze(0) * gain)
-
-        length = max(waveform.size(-1) for waveform in normalized)
-        padded_waveforms = []
-
-        for waveform in normalized:
-            padded_waveforms.append(F.pad(waveform, (0, length - waveform.size(-1))))
-
-        mixture = torch.stack(padded_waveforms).sum(dim=0)
+        target = (-38 + 8 * torch.rand((), generator=generator)).item()
+        noise_gain = _gain_for_target_loudness(noise, target, noise_path)
+        mixture += noise[0] * noise_gain
         peak = mixture.abs().max()
         peak = peak.item()
 
@@ -509,12 +528,18 @@ def _create_metadata(
 
         for index, (item, gain) in enumerate(zip(selected, gains[:num_sources]), start=1):
             row[f"source_{index}_path"] = item["path"]
-            row[f"source_{index}_gain"] = repr(gain * common_gain)
+            row[f"source_{index}_gain"] = str(gain * common_gain)
 
         row["noise_path"] = noise_item
-        row["noise_gain"] = repr(gains[-1] * common_gain)
+        row["noise_gain"] = str(noise_gain * common_gain)
 
         rows.append(row)
+
+        if IS_TQDM_AVAILABLE:
+            pbar.update(1)
+
+    if IS_TQDM_AVAILABLE:
+        pbar.close()
 
     if len(rows) != num_mixtures:
         raise ValueError(f"Could select only {len(rows)} of {num_mixtures} unique mixtures.")
