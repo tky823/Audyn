@@ -18,3 +18,10 @@ subsets:
   - dev-clean
   - test-clean
 mixture_type: mix_clean
+loudness:
+  - source:
+    - -33
+    - -25
+  - noise:
+    - -38
+    - -30

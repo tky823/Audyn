@@ -170,6 +170,12 @@ def generate_librimix(config: DictConfig) -> None:
             if is_training:
                 _augment_training_noises(wham_noise_root)
 
+            loudness = {}
+
+            for item in config.loudness:
+                for name, values in item.items():
+                    loudness[name] = tuple(values)
+
             _create_metadata(
                 subset=subset,
                 metadata_path=metadata_path,
@@ -178,6 +184,8 @@ def generate_librimix(config: DictConfig) -> None:
                 num_sources=num_sources,
                 num_mixtures=config.num_mixtures,
                 seed=seed,
+                source_loudness=loudness["source"],
+                noise_loudness=loudness["noise"],
             )
 
         subset_name = subset.replace("-clean", "")
@@ -453,8 +461,20 @@ def _create_metadata(
     num_sources: int,
     num_mixtures: int | None,
     seed: int,
+    source_loudness: tuple[float, float],
+    noise_loudness: tuple[float, float],
 ) -> None:
     """Select speech and noise and store their gains for reproducible mixtures."""
+    for name, loudness_range in (
+        ("source_loudness", source_loudness),
+        ("noise_loudness", noise_loudness),
+    ):
+        if len(loudness_range) != 2 or not all(map(math.isfinite, loudness_range)):
+            raise ValueError(f"{name} must contain two finite values.")
+
+        if loudness_range[0] >= loudness_range[1]:
+            raise ValueError(f"{name} minimum must be less than maximum.")
+
     is_training = subset.startswith("train-")
 
     speakers = _gather_utterances(librispeech_root, subset)
@@ -547,7 +567,8 @@ def _create_metadata(
                 raise ValueError(f"Expected at least 0.4 seconds of 16 kHz audio: {path}")
 
             waveform = waveform[0]
-            target = -33 + 8 * torch.rand((), generator=generator)
+            min_lufs, max_lufs = source_loudness
+            target = min_lufs + (max_lufs - min_lufs) * torch.rand((), generator=generator)
             target = target.item()
             gain = _gain_for_target_loudness(waveform, sample_rate, target, path)
             gains.append(gain)
@@ -579,7 +600,8 @@ def _create_metadata(
             noise = F.pad(noise, (0, longest_length - noise.size(-1)))
 
         seen.add(key)
-        target = -38 + 8 * torch.rand((), generator=generator)
+        min_lufs, max_lufs = noise_loudness
+        target = min_lufs + (max_lufs - min_lufs) * torch.rand((), generator=generator)
         target = target.item()
         noise_gain = _gain_for_target_loudness(noise, noise_rate, target, noise_path)
         mixture += noise_gain * noise
