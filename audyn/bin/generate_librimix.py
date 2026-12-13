@@ -545,13 +545,11 @@ def _create_metadata(
             source_id, *_ = os.path.splitext(os.path.basename(path))
             source_ids.append(source_id)
 
-        original_id = "_".join(source_ids)
+        mixture_id = "_".join(source_ids)
 
-        if len(original_id) > 240:
-            mix_id = hashlib.md5(original_id.encode())
-            mix_id = mix_id.hexdigest()
-        else:
-            mix_id = original_id
+        if len(mixture_id) > 240:
+            mixture_id = hashlib.md5(mixture_id.encode())
+            mixture_id = mixture_id.hexdigest()
 
         noise_index = torch.randint(len(noises), (), generator=generator)
         noise_index = noise_index.item()
@@ -613,7 +611,7 @@ def _create_metadata(
         else:
             common_gain = 1.0
 
-        row = {"mixture_ID": mix_id}
+        row = {"mixture_ID": mixture_id}
 
         for index, (item, gain) in enumerate(zip(selected, gains[:num_sources]), start=1):
             row[f"source_{index}_path"] = item["path"]
