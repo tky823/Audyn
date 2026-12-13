@@ -101,7 +101,7 @@ def generate_librimix(config: DictConfig) -> None:
 
     librispeech_root = config.librispeech_root or os.path.join(root, "LibriSpeech")
     wham_noise_root = config.wham_noise_root or os.path.join(root, "wham_noise")
-    librimix_root = config.librimix_root or os.path.join(root, "LibriMix")
+    librimix_root = config.librimix_root or os.path.join(root, f"Libri{num_sources}Mix")
     metadata_root = config.metadata_root
 
     if metadata_root is None:
@@ -164,6 +164,11 @@ def generate_librimix(config: DictConfig) -> None:
                     )
 
                 raise FileNotFoundError(message)
+
+            is_training = subset.startswith("train-")
+
+            if is_training:
+                _augment_training_noises(wham_noise_root)
 
             _create_metadata(
                 subset=subset,
@@ -335,6 +340,61 @@ def _gather_utterances(librispeech_root: str, subset: str) -> dict[str, list[dic
     return speakers
 
 
+def _augment_training_noises(wham_noise_root: str) -> None:
+    """Augment 0.8x and 1.2x speed variants of training noises."""
+    training_root = os.path.join(wham_noise_root, "tr")
+
+    if not os.path.isdir(training_root):
+        raise FileNotFoundError(f"WHAM! training noise directory was not found: {training_root}")
+
+    filenames = []
+
+    for filename in sorted(os.listdir(training_root)):
+        if not filename.endswith(".wav") or filename.endswith(("sp08.wav", "sp12.wav")):
+            continue
+
+        if os.path.isfile(os.path.join(training_root, filename)):
+            filenames.append(filename)
+
+    if not filenames:
+        raise ValueError(f"No original WHAM! training noise files were found in {training_root}.")
+
+    if IS_TQDM_AVAILABLE:
+        filenames = tqdm(filenames, desc="Augmenting WHAM! training noise", unit="file")
+
+    for filename in filenames:
+        stem, _ = os.path.splitext(filename)
+        source_path = os.path.join(training_root, filename)
+        variants = []
+
+        for speed, suffix in [(0.8, "sp08"), (1.2, "sp12")]:
+            target_path = os.path.join(training_root, f"{stem}{suffix}.wav")
+
+            if not os.path.isfile(target_path):
+                variants.append((speed, target_path))
+
+        if not variants:
+            continue
+
+        waveform, sample_rate = torchaudio.load(source_path)
+
+        if sample_rate != 16000 or waveform.size(0) < 1 or waveform.size(-1) < 1:
+            raise ValueError(f"Expected nonempty 16 kHz noise: {source_path}")
+
+        waveform = waveform[0]
+
+        for speed, target_path in variants:
+            augmented, _ = aF.speed(waveform, sample_rate, factor=speed)
+            temp_path = f"{target_path}.{uuid.uuid4().hex[:8]}.wav"
+
+            try:
+                torchaudio.save(temp_path, augmented.unsqueeze(dim=0), sample_rate)
+                os.replace(temp_path, target_path)
+            finally:
+                if os.path.exists(temp_path):
+                    os.remove(temp_path)
+
+
 def _gather_noises(wham_noise_root: str, subset: str) -> list[str]:
     """Find local WHAM! noise files for a LibriSpeech subset."""
     wham_split_by_librispeech_split = {"train": "tr", "dev": "cv", "test": "tt"}
@@ -363,8 +423,13 @@ def _gather_noises(wham_noise_root: str, subset: str) -> list[str]:
     return noises
 
 
-def _gain_for_target_loudness(waveform: torch.Tensor, target: float, path: str) -> float:
-    loudness = aF.loudness(waveform, 16000)
+def _gain_for_target_loudness(
+    waveform: torch.Tensor, sample_rate: int, target: float, path: str
+) -> float:
+    if waveform.dim() == 1:
+        waveform = waveform.unsqueeze(dim=0)
+
+    loudness = aF.loudness(waveform, sample_rate)
     loudness = loudness.item()
 
     if not math.isfinite(loudness):
@@ -390,13 +455,13 @@ def _create_metadata(
     seed: int,
 ) -> None:
     """Select speech and noise and store their gains for reproducible mixtures."""
+    is_training = subset.startswith("train-")
+
     speakers = _gather_utterances(librispeech_root, subset)
     noises = _gather_noises(wham_noise_root, subset)
 
     if len(speakers) < num_sources:
         raise ValueError(f"Need {num_sources} speakers, found {len(speakers)}.")
-
-    is_training = subset.startswith("train-")
 
     if num_mixtures is None:
         # https://github.com/ShakedDovrat/LibriMix/blob/ab093637a7d9f47f67381a2a07491106f71e798d/scripts/create_librimix_metadata.py#L239-L241
@@ -457,12 +522,14 @@ def _create_metadata(
         source_ids = []
 
         for path in key:
-            source_ids.append(os.path.splitext(os.path.basename(path))[0])
+            source_id, *_ = os.path.splitext(os.path.basename(path))
+            source_ids.append(source_id)
 
         original_id = "_".join(source_ids)
 
         if len(original_id) > 240:
-            mix_id = hashlib.md5(original_id.encode()).hexdigest()
+            mix_id = hashlib.md5(original_id.encode())
+            mix_id = mix_id.hexdigest()
         else:
             mix_id = original_id
 
@@ -479,11 +546,12 @@ def _create_metadata(
             if sample_rate != 16000 or waveform.size(-1) < 6400:
                 raise ValueError(f"Expected at least 0.4 seconds of 16 kHz audio: {path}")
 
-            waveform = waveform[:1]
-            target = (-33 + 8 * torch.rand((), generator=generator)).item()
-            gain = _gain_for_target_loudness(waveform, target, path)
+            waveform = waveform[0]
+            target = -33 + 8 * torch.rand((), generator=generator)
+            target = target.item()
+            gain = _gain_for_target_loudness(waveform, sample_rate, target, path)
             gains.append(gain)
-            source = waveform[0] * gain
+            source = gain * waveform
 
             if mixture is None:
                 mixture = source
@@ -493,7 +561,7 @@ def _create_metadata(
                 elif source.size(-1) < mixture.size(-1):
                     source = F.pad(source, (0, mixture.size(-1) - source.size(-1)))
 
-                mixture += source
+                mixture = mixture + source
 
         longest_length = mixture.size(-1)
         noise_path = os.path.join(wham_noise_root, noise_item)
@@ -505,15 +573,16 @@ def _create_metadata(
         if not is_training and noise.size(-1) < longest_length:
             continue
 
-        noise = noise[:1, :longest_length]
+        noise = noise[0, :longest_length]
 
         if noise.size(-1) < longest_length:
             noise = F.pad(noise, (0, longest_length - noise.size(-1)))
 
         seen.add(key)
-        target = (-38 + 8 * torch.rand((), generator=generator)).item()
-        noise_gain = _gain_for_target_loudness(noise, target, noise_path)
-        mixture += noise[0] * noise_gain
+        target = -38 + 8 * torch.rand((), generator=generator)
+        target = target.item()
+        noise_gain = _gain_for_target_loudness(noise, noise_rate, target, noise_path)
+        mixture += noise_gain * noise
         peak = mixture.abs().max()
         peak = peak.item()
 
