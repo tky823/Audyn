@@ -40,7 +40,7 @@ def main(config: DictConfig) -> None:
         data_root="./data"
         librispeech_root="${data_root}/LibriSpeech"
         wham_noise_root="${data_root}/wham_noise"
-        librimix_root="${data_root}/Libri${num_sources}Mix"
+        librimix_root="${data_root}/Libri${num_sources}Mix/wav$((sample_rate / 1000))k/${mode}"
 
         audyn-generate-librimix \
         root="${data_root}" \
@@ -106,12 +106,13 @@ def generate_librimix(config: DictConfig) -> None:
 
     if metadata_root is None:
         if num_sources in [2, 3]:
-            metadata_root = os.path.join(audyn_cache_dir, "data", "librimix")
+            common_metadata_root = os.path.join(audyn_cache_dir, "data", "librimix")
+            metadata_root = os.path.join(common_metadata_root, f"libri{num_sources}mix")
 
             logger = get_logger("generate_librimix")
-            logger.info(f"Generate Libri{num_sources}Mix from {metadata_root}.")
+            logger.info(f"Generate Libri{num_sources}Mix from {common_metadata_root}.")
 
-            archive_path = os.path.join(metadata_root, "librimix_metadata.zip")
+            archive_path = os.path.join(common_metadata_root, "librimix_metadata.zip")
 
             if not os.path.exists(archive_path):
                 temp_path = f"{archive_path}.{uuid.uuid4().hex[:8]}"
@@ -133,7 +134,7 @@ def generate_librimix(config: DictConfig) -> None:
             missing = []
 
             for name in metadata_names:
-                if not os.path.isfile(os.path.join(metadata_root, name)):
+                if not os.path.isfile(os.path.join(common_metadata_root, name)):
                     missing.append(name)
 
             with zipfile.ZipFile(archive_path) as archive:
@@ -141,14 +142,12 @@ def generate_librimix(config: DictConfig) -> None:
                     raise ValueError("LibriMix metadata archive is missing required CSV files.")
 
                 for name in missing:
-                    archive.extract(name, metadata_root)
+                    archive.extract(name, common_metadata_root)
         else:
-            metadata_root = os.path.join(librimix_root, "metadata")
+            metadata_root = "metadata"
 
     for subset in subsets:
-        metadata_path = os.path.join(
-            metadata_root, f"libri{num_sources}mix", f"libri{num_sources}mix_{subset}.csv"
-        )
+        metadata_path = os.path.join(metadata_root, f"libri{num_sources}mix_{subset}.csv")
 
         if not os.path.isfile(metadata_path):
             if num_sources <= 3:
@@ -177,8 +176,7 @@ def generate_librimix(config: DictConfig) -> None:
             )
 
         subset_name = subset.replace("-clean", "")
-        _sample_rate = sample_rate // 1000
-        audio_root = os.path.join(librimix_root, f"wav{_sample_rate}k", mode, subset_name)
+        audio_root = os.path.join(librimix_root, subset_name)
 
         if os.path.isdir(audio_root):
             continue
