@@ -9,6 +9,7 @@ librimix_root:
 metadata_root:
 
 num_sources: 2
+num_mixtures:
 sample_rate: 16000
 mode: min
 subsets:
@@ -17,3 +18,10 @@ subsets:
   - dev-clean
   - test-clean
 mixture_type: mix_clean
+loudness:
+  - source:
+    - -33
+    - -25
+  - noise:
+    - -38
+    - -30
