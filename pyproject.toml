@@ -1,6 +1,7 @@
 [build-system]
 requires = [
-    "setuptools < 81",
+    "setuptools",
+    "packaging",
     "torch",
 ]
 build-backend = "setuptools.build_meta"
@@ -26,7 +27,8 @@ dependencies = [
     "numpy",
     "webdataset",
     "inflect",
-    "setuptools < 81",
+    "setuptools",
+    "packaging",
 ]
 dynamic = [
     "version",

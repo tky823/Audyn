@@ -175,7 +175,7 @@ if torch.version.cuda is not None and CUDA_HOME is not None:
     extensions.append(
         CUDAExtension(
             name="audyn._C.selective_scan",
-            sources=["csrc/selective_scan.cpp", "csrc/selective_scan.cu"],
+            sources=["csrc/selective_scan_bindings.cpp", "csrc/selective_scan.cu"],
         )
     )
 
