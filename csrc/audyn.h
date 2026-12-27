@@ -5,8 +5,7 @@
 
 #include <vector>
 
-namespace audyn
-{
+namespace audyn {
     at::Tensor search_monotonic_alignment_by_viterbi(const at::Tensor &probs,
                                                      const at::Tensor &tgt_lengths,
                                                      const at::Tensor &src_lengths,
@@ -15,10 +14,14 @@ namespace audyn
         at::Tensor input, at::Tensor target, at::Tensor input_lengths, at::Tensor target_lengths,
         const float tolerance);
     at::Tensor hungarian(const at::Tensor &cost);
-    torch::Tensor selective_scan_forward(const torch::Tensor &input, const torch::Tensor &drive);
-    std::vector<torch::Tensor> selective_scan_backward(const torch::Tensor &grad_hidden_state,
-                                                       const torch::Tensor &input,
-                                                       const torch::Tensor &hidden_state);
+    std::tuple<at::Tensor, at::Tensor> selective_scan_forward(
+        const at::Tensor &u, const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+        const at::Tensor &d, const at::Tensor &delta);
+    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+    selective_scan_backward(const at::Tensor &grad_output, const at::Tensor &u,
+                            const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+                            const at::Tensor &d, const at::Tensor &delta,
+                            const at::Tensor &last_states);
 }
 
 #endif  // AUDYN_H

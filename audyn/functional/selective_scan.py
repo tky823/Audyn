@@ -1,6 +1,7 @@
-"""Selective scan with the optional CUDA extension."""
+"""Real selective scan with an optional CUDA extension."""
 
 from types import ModuleType
+from typing import Tuple
 
 import torch
 
@@ -11,22 +12,25 @@ def selective_scan(
     b: torch.Tensor,
     c: torch.Tensor,
     d: torch.Tensor,
+    delta: torch.Tensor,
 ) -> torch.Tensor:
-    """Compute the discrete selective scan with zero initial hidden state.
+    """Compute a selective recurrence with zero initial state.
 
     Args:
-        u: Input with shape ``(batch_size, timesteps, num_features)``.
-        a: Discrete recurrence coefficient with shape
-            ``(batch_size, timesteps, num_features, num_states)``.
-        b: Input coefficient with the same shape as ``a``.
-        c: Output coefficient with shape ``(batch_size, timesteps, num_states)``.
-        d: Skip coefficient with shape ``(num_features,)``.
+        u: Input, shape ``(batch_size, num_features, timesteps)``.
+        a: State coefficient, shape ``(num_features, num_states)``.
+        b: Input coefficient, shape ``(batch_size, num_states, timesteps)``.
+        c: Output coefficient, shape ``(batch_size, num_states, timesteps)``.
+        d: Skip coefficient, shape ``(num_features,)``.
+        delta: Transformed step size, shape ``(batch_size, num_features, timesteps)``.
 
     Returns:
-        Output with shape ``(batch_size, timesteps, num_features)``. All inputs must be
-        on the same device with dtype float32 or float64.
+        Output, shape ``(batch_size, num_features, timesteps)``.
+
+    All inputs must share a device and have float32 or float64 dtype. No softplus
+    is applied to ``delta``. Coefficients ``b`` and ``c`` are shared over features.
     """
-    tensors = (u, a, b, c, d)
+    tensors = (u, a, b, c, d, delta)
 
     if not all(isinstance(x, torch.Tensor) for x in tensors):
         raise TypeError("all inputs must be torch.Tensor objects")
@@ -37,61 +41,78 @@ def selective_scan(
     if u.dtype not in (torch.float32, torch.float64) or any(x.dtype != u.dtype for x in tensors):
         raise ValueError("all inputs must have the same float32 or float64 dtype")
 
-    if u.dim() != 3 or a.dim() != 4 or b.size() != a.size():
+    if (u.dim(), a.dim(), b.dim(), c.dim(), d.dim(), delta.dim()) != (3, 2, 3, 3, 1, 3):
         raise ValueError(
-            "expected u=(batch_size,timesteps,num_features) and "
-            "a=b=(batch_size,timesteps,num_features,num_states)"
+            "expected u,delta=(batch,feature,time), a=(feature,state), "
+            "b,c=(batch,state,time), d=(feature,)"
         )
 
-    batch_size, timesteps, num_features = u.size()
-    num_states = a.size(-1)
+    batch_size, num_features, timesteps = u.size()
+    num_states = a.size(1)
 
-    if min(batch_size, timesteps, num_features, num_states) < 1 or a.size()[:3] != u.size():
-        raise ValueError("a and b must match u and all dimensions must be positive")
+    if min(batch_size, num_features, timesteps, num_states) < 1:
+        raise ValueError("all dimensions must be positive")
 
-    if c.size() != (batch_size, timesteps, num_states) or d.size() != (num_features,):
-        raise ValueError("expected c=(batch_size,timesteps,num_states) and d=(num_features,)")
-
-    drive = b * u.unsqueeze(-1)
+    if (
+        delta.size() != u.size()
+        or a.size() != (num_features, num_states)
+        or b.size() != (batch_size, num_states, timesteps)
+        or c.size() != b.size()
+        or d.size() != (num_features,)
+    ):
+        raise ValueError("incompatible selective scan shapes")
 
     if u.is_cuda and _extension() is not None:
-        hidden_state = _ScanState.apply(a, drive)
-    else:
-        hidden_state = _scan_state_cpu(a, drive)
+        return _SelectiveScan.apply(*(x.contiguous() for x in tensors))
 
-    return torch.sum(hidden_state * c.unsqueeze(2), dim=-1) + u * d
+    return _selective_scan(u, a, b, c, d, delta)
 
 
-class _ScanState(torch.autograd.Function):
+class _SelectiveScan(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: torch.autograd.function.FunctionCtx, input: torch.Tensor, drive: torch.Tensor
+        ctx,
+        u: torch.Tensor,
+        a: torch.Tensor,
+        b: torch.Tensor,
+        c: torch.Tensor,
+        d: torch.Tensor,
+        delta: torch.Tensor,
     ) -> torch.Tensor:
-        input = input.contiguous()
-        drive = drive.contiguous()
         extension = _extension()
 
         assert extension is not None
 
-        hidden_state = extension.forward(input, drive)
-        ctx.save_for_backward(input, hidden_state)
+        output, last_states = extension.forward(u, a, b, c, d, delta)
+        ctx.save_for_backward(u, a, b, c, d, delta, last_states)
 
-        return hidden_state
+        return output
 
     @staticmethod
     def backward(
-        ctx: torch.autograd.function.FunctionCtx, grad_hidden_state: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        input, hidden_state = ctx.saved_tensors
+        ctx, grad_output
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
         extension = _extension()
 
         assert extension is not None
 
-        grad_input, grad_drive = extension.backward(
-            grad_hidden_state.contiguous(), input, hidden_state
-        )
+        (
+            grad_u,
+            grad_a,
+            grad_b,
+            grad_c,
+            grad_d,
+            grad_delta,
+        ) = extension.backward(grad_output.contiguous(), *ctx.saved_tensors)
 
-        return grad_input, grad_drive
+        return (
+            grad_u,
+            grad_a,
+            grad_b,
+            grad_c,
+            grad_d,
+            grad_delta,
+        )
 
 
 def _extension() -> ModuleType | None:
@@ -103,12 +124,30 @@ def _extension() -> ModuleType | None:
     return selective_scan
 
 
-def _scan_state_cpu(input: torch.Tensor, drive: torch.Tensor) -> torch.Tensor:
-    hidden_state = torch.zeros_like(input[:, 0])
-    states = []
+def _selective_scan(
+    u: torch.Tensor,
+    a: torch.Tensor,
+    b: torch.Tensor,
+    c: torch.Tensor,
+    d: torch.Tensor,
+    delta: torch.Tensor,
+) -> torch.Tensor:
+    factory_kwargs = {
+        "device": u.device,
+        "dtype": u.dtype,
+    }
+    hidden_state = torch.zeros((u.size(0), u.size(1), a.size(1)), **factory_kwargs)
+    output = []
 
-    for timestep in range(input.size(1)):
-        hidden_state = input[:, timestep] * hidden_state + drive[:, timestep]
-        states.append(hidden_state)
+    for timestep in range(u.size(-1)):
+        step = delta[:, :, timestep]
+        _a = torch.exp(step.unsqueeze(-1) * a)
+        hidden_state = _a * hidden_state + (step * u[:, :, timestep]).unsqueeze(dim=-1) * b[
+            :, :, timestep
+        ].unsqueeze(dim=1)
+        _drive = d * u[:, :, timestep]
+        output.append((hidden_state * c[:, :, timestep].unsqueeze(dim=1)).sum(dim=-1) + _drive)
 
-    return torch.stack(states, dim=1)
+    output = torch.stack(output, dim=-1)
+
+    return output

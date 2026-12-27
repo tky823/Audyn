@@ -1,88 +1,83 @@
 #include "audyn.h"
 
-torch::Tensor selective_scan_forward_cuda(const torch::Tensor &input, const torch::Tensor &drive);
-std::vector<torch::Tensor> selective_scan_backward_cuda(const torch::Tensor &grad_hidden_state,
-                                                        const torch::Tensor &input,
-                                                        const torch::Tensor &hidden_state);
+#include <torch/extension.h>
 
-namespace
-{
-    void check_sequence(const torch::Tensor &tensor, const char *name)
-    {
-        TORCH_CHECK(tensor.is_cuda(), name, " must be a CUDA tensor");
-        TORCH_CHECK(tensor.dim() == 4, name,
-                    " must have shape (batch_size, timesteps, num_features, num_states)");
-        TORCH_CHECK(
-            tensor.size(0) > 0 && tensor.size(1) > 0 && tensor.size(2) > 0 && tensor.size(3) > 0,
-            name, " must have positive dimensions");
-        TORCH_CHECK(tensor.scalar_type() == at::kFloat || tensor.scalar_type() == at::kDouble,
-                    name, " must have dtype float32 or float64");
+#include <vector>
+
+std::vector<at::Tensor> selective_scan_forward_cuda(const at::Tensor &u, const at::Tensor &a,
+                                                    const at::Tensor &b, const at::Tensor &c,
+                                                    const at::Tensor &d, const at::Tensor &delta);
+std::vector<at::Tensor> selective_scan_backward_cuda(const at::Tensor &grad_output,
+                                                     const at::Tensor &u, const at::Tensor &a,
+                                                     const at::Tensor &b, const at::Tensor &c,
+                                                     const at::Tensor &d, const at::Tensor &delta,
+                                                     const at::Tensor &last_states);
+
+namespace {
+    void check_tensor(const at::Tensor &tensor, const char *name, int dims,
+                      const at::Tensor &reference) {
+        TORCH_CHECK(tensor.is_cuda(), name, " must be CUDA");
+        TORCH_CHECK(tensor.dim() == dims, name, " has incorrect rank");
         TORCH_CHECK(tensor.is_contiguous(), name, " must be contiguous");
+        TORCH_CHECK(tensor.device() == reference.device(), name, " must use the same device");
+        TORCH_CHECK(tensor.scalar_type() == reference.scalar_type(), name,
+                    " must use the same dtype");
+    }
+
+    void check_inputs(const at::Tensor &u, const at::Tensor &a, const at::Tensor &b,
+                      const at::Tensor &c, const at::Tensor &d, const at::Tensor &delta) {
+        TORCH_CHECK(u.is_cuda() && u.is_contiguous() && u.dim() == 3,
+                    "u must be contiguous CUDA (batch, feature, time)");
+        TORCH_CHECK(u.scalar_type() == at::kFloat || u.scalar_type() == at::kDouble,
+                    "selective_scan supports float32 and float64");
+        check_tensor(a, "a", 2, u);
+        check_tensor(b, "b", 3, u);
+        check_tensor(c, "c", 3, u);
+        check_tensor(d, "d", 1, u);
+        check_tensor(delta, "delta", 3, u);
+        const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
+        const auto num_states = a.size(1);
+        TORCH_CHECK(batch_size > 0 && num_features > 0 && timesteps > 0 && num_states > 0,
+                    "all dimensions must be positive");
+        TORCH_CHECK(a.size(0) == num_features, "a must be (feature, state)");
+        TORCH_CHECK(b.size(0) == batch_size && b.size(1) == num_states && b.size(2) == timesteps,
+                    "b must be (batch, state, time)");
+        TORCH_CHECK(c.sizes() == b.sizes(), "c must match b");
+        TORCH_CHECK(d.numel() == num_features, "d must be (feature,)");
+        TORCH_CHECK(delta.sizes() == u.sizes(), "delta must match u");
     }
 }  // namespace
 
-namespace audyn
-{
-    /**
-     * Compute hidden_state[t] = input[t] * hidden_state[t-1] + drive[t], with zero initial state.
-     * @param input Discrete recurrence coefficient a, shape (batch_size, timesteps, num_features,
-     * num_states).
-     * @param drive Input contribution b * u, same shape as input.
-     * @return hidden_state, same shape as input.
-     */
-    torch::Tensor selective_scan_forward(const torch::Tensor &input, const torch::Tensor &drive)
-    {
-        check_sequence(input, "input");
-        check_sequence(drive, "drive");
-        TORCH_CHECK(input.device() == drive.device(),
-                    "input and drive must be on the same CUDA device");
-        TORCH_CHECK(input.sizes() == drive.sizes(), "input and drive must have the same shape");
-        TORCH_CHECK(input.scalar_type() == drive.scalar_type(),
-                    "input and drive must have the same dtype");
-
-        return selective_scan_forward_cuda(input, drive);
+namespace audyn {
+    std::vector<at::Tensor> selective_scan_forward(const at::Tensor &u, const at::Tensor &a,
+                                                   const at::Tensor &b, const at::Tensor &c,
+                                                   const at::Tensor &d, const at::Tensor &delta) {
+        check_inputs(u, a, b, c, d, delta);
+        return selective_scan_forward_cuda(u, a, b, c, d, delta);
     }
 
-    /**
-     * Differentiate the recurrence computed by selective_scan_forward().
-     * @param grad_hidden_state Gradient of hidden_state, shape (batch_size, timesteps,
-     * num_features, num_states).
-     * @param input Recurrence coefficient a, same shape as grad_hidden_state.
-     * @param hidden_state Hidden states returned by selective_scan_forward(), same shape as
-     * grad_hidden_state.
-     * @return Gradients of input and drive, in that order, each with the same shape as
-     * grad_hidden_state.
-     */
-    std::vector<torch::Tensor> selective_scan_backward(const torch::Tensor &grad_hidden_state,
-                                                       const torch::Tensor &input,
-                                                       const torch::Tensor &hidden_state)
-    {
-        check_sequence(input, "input");
-        check_sequence(hidden_state, "hidden_state");
-        check_sequence(grad_hidden_state, "grad_hidden_state");
-        TORCH_CHECK(input.device() == hidden_state.device() &&
-                        input.device() == grad_hidden_state.device(),
-                    "input, hidden_state, and grad_hidden_state must be on the same CUDA device");
-        TORCH_CHECK(
-            input.sizes() == hidden_state.sizes() && input.sizes() == grad_hidden_state.sizes(),
-            "input, hidden_state, and grad_hidden_state must have the same shape");
-        TORCH_CHECK(input.scalar_type() == hidden_state.scalar_type() &&
-                        input.scalar_type() == grad_hidden_state.scalar_type(),
-                    "input, hidden_state, and grad_hidden_state must have the same dtype");
-
-        return selective_scan_backward_cuda(grad_hidden_state, input, hidden_state);
+    std::vector<at::Tensor> selective_scan_backward(const at::Tensor &grad_output,
+                                                    const at::Tensor &u, const at::Tensor &a,
+                                                    const at::Tensor &b, const at::Tensor &c,
+                                                    const at::Tensor &d, const at::Tensor &delta,
+                                                    const at::Tensor &last_states) {
+        check_inputs(u, a, b, c, d, delta);
+        check_tensor(grad_output, "grad_output", 3, u);
+        check_tensor(last_states, "last_states", 4, u);
+        TORCH_CHECK(grad_output.sizes() == u.sizes(), "grad_output must match u");
+        TORCH_CHECK(last_states.size(0) == u.size(0) && last_states.size(1) == u.size(1) &&
+                        last_states.size(2) == (u.size(2) + 127) / 128 &&
+                        last_states.size(3) == a.size(1),
+                    "invalid last_states shape");
+        return selective_scan_backward_cuda(grad_output, u, a, b, c, d, delta, last_states);
     }
 }  // namespace audyn
 
-PYBIND11_MODULE(TORCH_EXTENSION_NAME, m)
-{
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("forward", &audyn::selective_scan_forward,
-          "Compute hidden states from input=a and drive=b*u.\n"
-          "input, drive, and returned hidden states: (batch_size, timesteps, num_features, "
-          "num_states).");
+          "u,delta: (batch_size,num_features,timesteps); a: (num_features,num_states); b,c: "
+          "(batch_size,num_states,timesteps); d: "
+          "(num_features,). Returns (output, last_states).");
     m.def("backward", &audyn::selective_scan_backward,
-          "Return (grad_input, grad_drive) for the state recurrence.\n"
-          "grad_hidden_state, input, hidden_state, and both returned gradients: (batch_size, "
-          "timesteps, num_features, "
-          "num_states).");
+          "Return gradients for (u,a,b,c,d,delta), in that order.");
 }

@@ -3,302 +3,277 @@
 #include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAGuard.h>
+#include <cub/block/block_reduce.cuh>
 #include <cub/block/block_scan.cuh>
 
 #include <vector>
 
-namespace
-{
+namespace {
+    constexpr int kChunk = 128;
+
     template <typename scalar_t>
-    struct AffineTransform
-    {
+    struct Affine {
         scalar_t weight;
         scalar_t bias;
     };
 
     template <typename scalar_t>
-    struct ComposeAffine
-    {
-        __device__ AffineTransform<scalar_t> operator()(
-            const AffineTransform<scalar_t> &left, const AffineTransform<scalar_t> &right) const
-        {
+    struct Compose {
+        __device__ Affine<scalar_t> operator()(const Affine<scalar_t> &left,
+                                               const Affine<scalar_t> &right) const {
             return {right.weight * left.weight, right.weight * left.bias + right.bias};
         }
     };
 
-    /**
-     * Compute the recurrence for one (batch, feature) pair per block.
-     * Each pointer uses contiguous (batch_size, timesteps, num_features, num_states) storage.
-     * Threads scan time in chunks for each state; the initial hidden state is zero.
-     * @param input Discrete recurrence coefficient a.
-     * @param drive Input contribution b * u.
-     * @param hidden_state Output states, with zero initial state.
-     * @param batch_size Number of batches.
-     * @param timesteps Number of time steps.
-     * @param num_features Number of features per batch.
-     * @param num_states Number of states per feature.
-     */
-    template <typename scalar_t, int scan_threads_per_block>
-    __global__ void forward_kernel(const scalar_t *input, const scalar_t *drive,
-                                   scalar_t *hidden_state, int64_t batch_size, int64_t timesteps,
-                                   int64_t num_features, int64_t num_states)
-    {
-        using Transform = AffineTransform<scalar_t>;
-        using BlockScan = cub::BlockScan<Transform, scan_threads_per_block>;
-        __shared__ typename BlockScan::TempStorage storage;
-        __shared__ scalar_t carry;
+    template <typename scalar_t>
+    __global__ void forward_kernel(const scalar_t *u, const scalar_t *a, const scalar_t *b,
+                                   const scalar_t *c, const scalar_t *d, const scalar_t *delta,
+                                   scalar_t *output, scalar_t *last_states, int64_t num_features,
+                                   int64_t num_states, int64_t timesteps, int64_t num_chunks) {
+        using Scan = cub::BlockScan<Affine<scalar_t>, kChunk>;
+        __shared__ typename Scan::TempStorage storage;
+        const int64_t batch_index = blockIdx.x, feature_index = blockIdx.y;
+        const int64_t thread_index = threadIdx.x;
+        const int64_t u_offset = (batch_index * num_features + feature_index) * timesteps;
+        const int64_t chunk_offset =
+            (batch_index * num_features + feature_index) * num_chunks * num_states;
 
-        const int64_t batch_index = blockIdx.x;
-        const int64_t feature_index = blockIdx.y;
+        for (int64_t chunk = 0; chunk < num_chunks; ++chunk) {
+            const int64_t timestep = chunk * kChunk + thread_index;
+            const bool valid = timestep < timesteps;
+            const scalar_t _u = valid ? u[u_offset + timestep] : scalar_t(0);
+            const scalar_t step = valid ? delta[u_offset + timestep] : scalar_t(0);
+            scalar_t sum = valid ? d[feature_index] * _u : scalar_t(0);
 
-        if (batch_index >= batch_size || feature_index >= num_features)
-        {
-            return;
-        }
+            for (int64_t state_index = 0; state_index < num_states; ++state_index) {
+                __syncthreads();
 
-        for (int64_t state_index = 0; state_index < num_states; ++state_index)
-        {
-            if (threadIdx.x == 0)
-            {
-                carry = scalar_t(0);
+                const scalar_t initial =
+                    chunk == 0
+                        ? scalar_t(0)
+                        : last_states[chunk_offset + (chunk - 1) * num_states + state_index];
+                const int64_t bc_offset =
+                    (batch_index * num_states + state_index) * timesteps + timestep;
+                const scalar_t coefficient = a[feature_index * num_states + state_index];
+                Affine<scalar_t> item{scalar_t(1), scalar_t(0)};
+
+                if (valid) {
+                    item = {exp(step * coefficient), step * b[bc_offset] * _u};
+                }
+
+                Affine<scalar_t> prefix;
+                Scan(storage).InclusiveScan(item, prefix, Compose<scalar_t>{});
+                const scalar_t hidden_state = prefix.weight * initial + prefix.bias;
+
+                if (valid) {
+                    sum += c[bc_offset] * hidden_state;
+                }
+
+                if (thread_index == kChunk - 1) {
+                    last_states[chunk_offset + chunk * num_states + state_index] = hidden_state;
+                }
+
+                __syncthreads();
+            }
+
+            if (valid) {
+                output[u_offset + timestep] = sum;
             }
 
             __syncthreads();
-
-            for (int64_t chunk_start = 0; chunk_start < timesteps;
-                 chunk_start += scan_threads_per_block)
-            {
-                const scalar_t initial_state = carry;
-
-                __syncthreads();
-
-                const int64_t timestep = chunk_start + threadIdx.x;
-                Transform step{scalar_t(1), scalar_t(0)};
-                int64_t offset = 0;
-
-                if (timestep < timesteps)
-                {
-                    offset =
-                        ((batch_index * timesteps + timestep) * num_features + feature_index) *
-                            num_states +
-                        state_index;
-                    step = {input[offset], drive[offset]};
-                }
-
-                Transform prefix;
-                BlockScan(storage).InclusiveScan(step, prefix, ComposeAffine<scalar_t>{});
-                const scalar_t state = prefix.weight * initial_state + prefix.bias;
-
-                if (timestep < timesteps)
-                {
-                    hidden_state[offset] = state;
-                }
-
-                if (threadIdx.x == scan_threads_per_block - 1)
-                {
-                    carry = state;
-                }
-
-                __syncthreads();
-            }
         }
     }
 
-    /**
-     * Differentiate the recurrence for one (batch, feature) pair per block.
-     * Each pointer uses contiguous (batch_size, timesteps, num_features, num_states) storage.
-     * Threads scan time in reverse order for each state.
-     * @param grad_output Gradient of hidden_state from the next operation.
-     * @param input Discrete recurrence coefficient a from the forward pass.
-     * @param hidden_state Output states from the forward pass.
-     * @param grad_input Output gradient of input.
-     * @param grad_drive Output gradient of drive.
-     * @param batch_size Number of batches.
-     * @param timesteps Number of time steps.
-     * @param num_features Number of features per batch.
-     * @param num_states Number of states per feature.
-     */
-    template <typename scalar_t, int scan_threads_per_block>
-    __global__ void backward_kernel(const scalar_t *grad_output, const scalar_t *input,
-                                    const scalar_t *hidden_state, scalar_t *grad_input,
-                                    scalar_t *grad_drive, int64_t batch_size, int64_t timesteps,
-                                    int64_t num_features, int64_t num_states)
-    {
-        using Transform = AffineTransform<scalar_t>;
-        using BlockScan = cub::BlockScan<Transform, scan_threads_per_block>;
-        __shared__ typename BlockScan::TempStorage storage;
-        __shared__ scalar_t carry;
+    template <typename scalar_t>
+    __global__ void backward_kernel(const scalar_t *grad_output, const scalar_t *u,
+                                    const scalar_t *a, const scalar_t *b, const scalar_t *c,
+                                    const scalar_t *d, const scalar_t *delta,
+                                    const scalar_t *last_states, scalar_t *grad_carry,
+                                    scalar_t *grad_u, scalar_t *grad_a, scalar_t *grad_b,
+                                    scalar_t *grad_c, scalar_t *grad_d, scalar_t *grad_delta,
+                                    int64_t num_features, int64_t num_states, int64_t timesteps,
+                                    int64_t num_chunks) {
+        using Scan = cub::BlockScan<Affine<scalar_t>, kChunk>;
+        using Reduce = cub::BlockReduce<scalar_t, kChunk>;
+        __shared__ typename Scan::TempStorage storage;
+        __shared__ typename Reduce::TempStorage reduction_storage;
+        __shared__ scalar_t hidden_state[kChunk];
+        const int64_t batch_index = blockIdx.x, feature_index = blockIdx.y;
+        const int64_t thread_index = threadIdx.x;
+        const int64_t u_offset = (batch_index * num_features + feature_index) * timesteps;
+        const int64_t chunk_offset =
+            (batch_index * num_features + feature_index) * num_chunks * num_states;
+        const int64_t carry_offset = (batch_index * num_features + feature_index) * num_states;
+        scalar_t _grad_d = scalar_t(0);
 
-        const int64_t batch_index = blockIdx.x;
-        const int64_t feature_index = blockIdx.y;
+        for (int64_t chunk = num_chunks - 1; chunk >= 0; --chunk) {
+            const int64_t chunk_start = chunk * kChunk;
+            const int64_t chunk_size =
+                timesteps - chunk_start < kChunk ? timesteps - chunk_start : kChunk;
+            const bool valid = thread_index < chunk_size;
+            const int64_t reverse_timestep = chunk_start + chunk_size - 1 - thread_index;
+            const int64_t reverse_offset = u_offset + reverse_timestep;
+            const scalar_t _u = valid ? u[reverse_offset] : scalar_t(0);
+            const scalar_t _grad_output = valid ? grad_output[reverse_offset] : scalar_t(0);
+            scalar_t _grad_u = valid ? _grad_output * d[feature_index] : scalar_t(0);
+            scalar_t _grad_delta = scalar_t(0);
 
-        if (batch_index >= batch_size || feature_index >= num_features)
-        {
-            return;
-        }
-
-        for (int64_t state_index = 0; state_index < num_states; ++state_index)
-        {
-            if (threadIdx.x == 0)
-            {
-                carry = scalar_t(0);
+            if (valid) {
+                _grad_d += _grad_output * _u;
             }
-            __syncthreads();
 
-            for (int64_t chunk_start = 0; chunk_start < timesteps;
-                 chunk_start += scan_threads_per_block)
-            {
-                const scalar_t next_grad_state = carry;
+            for (int64_t state_index = 0; state_index < num_states; ++state_index) {
+                __syncthreads();
+
+                const scalar_t coefficient = a[feature_index * num_states + state_index];
+                const int64_t bc_offset = (batch_index * num_states + state_index) * timesteps;
+                const scalar_t initial =
+                    chunk == 0
+                        ? scalar_t(0)
+                        : last_states[chunk_offset + (chunk - 1) * num_states + state_index];
+
+                // Recompute this chunk's states from its saved boundary state.
+                const int64_t forward_timestep = chunk_start + thread_index;
+                Affine<scalar_t> forward_item{scalar_t(1), scalar_t(0)};
+
+                if (valid) {
+                    const int64_t forward_offset = u_offset + forward_timestep;
+                    const scalar_t step = delta[forward_offset];
+                    forward_item = {exp(step * coefficient),
+                                    step * b[bc_offset + forward_timestep] * u[forward_offset]};
+                }
+
+                Affine<scalar_t> forward_prefix;
+                Scan(storage).InclusiveScan(forward_item, forward_prefix, Compose<scalar_t>{});
+
+                if (valid) {
+                    hidden_state[thread_index] =
+                        forward_prefix.weight * initial + forward_prefix.bias;
+                }
+                __syncthreads();
+
+                // Scan time in reverse order for the state gradient.
+                Affine<scalar_t> reverse_item{scalar_t(1), scalar_t(0)};
+
+                if (valid) {
+                    const scalar_t next_transition =
+                        reverse_timestep + 1 < timesteps
+                            ? exp(delta[reverse_offset + 1] * coefficient)
+                            : scalar_t(1);
+                    reverse_item = {next_transition,
+                                    _grad_output * c[bc_offset + reverse_timestep]};
+                }
+
+                const scalar_t next_grad =
+                    chunk == num_chunks - 1 ? scalar_t(0) : grad_carry[carry_offset + state_index];
 
                 __syncthreads();
 
-                const int64_t reverse_index = chunk_start + threadIdx.x;
-                Transform step{scalar_t(1), scalar_t(0)};
-                int64_t offset = 0;
+                Affine<scalar_t> reverse_prefix;
+                Scan(storage).InclusiveScan(reverse_item, reverse_prefix, Compose<scalar_t>{});
+                const scalar_t grad = reverse_prefix.weight * next_grad + reverse_prefix.bias;
 
-                if (reverse_index < timesteps)
-                {
-                    const int64_t timestep = timesteps - 1 - reverse_index;
-                    offset =
-                        ((batch_index * timesteps + timestep) * num_features + feature_index) *
-                            num_states +
-                        state_index;
-                    // grad_state[t] = weight * grad_state[t+1] + bias,
-                    // where weight = input[t+1] (or 1 at the last timestep)
-                    // and bias = grad_output[t].
-                    const scalar_t weight = timestep + 1 < timesteps
-                                                ? input[offset + num_features * num_states]
-                                                : scalar_t(1);
-                    step = {weight, grad_output[offset]};
+                if (thread_index == kChunk - 1) {
+                    grad_carry[carry_offset + state_index] = grad;
                 }
 
-                Transform prefix;
-                BlockScan(storage).InclusiveScan(step, prefix, ComposeAffine<scalar_t>{});
-                const scalar_t grad_state = prefix.weight * next_grad_state + prefix.bias;
+                scalar_t _grad_a = scalar_t(0);
 
-                if (reverse_index < timesteps)
-                {
-                    const int64_t timestep = timesteps - 1 - reverse_index;
+                if (valid) {
+                    const int64_t _bc_offset = bc_offset + reverse_timestep;
+                    const scalar_t step = delta[reverse_offset];
+                    const scalar_t transition = exp(step * coefficient);
+                    const int64_t forward_index = chunk_size - 1 - thread_index;
                     const scalar_t previous =
-                        timestep == 0 ? scalar_t(0)
-                                      : hidden_state[offset - num_features * num_states];
-                    grad_input[offset] = grad_state * previous;
-                    grad_drive[offset] = grad_state;
+                        forward_index == 0 ? initial : hidden_state[forward_index - 1];
+                    _grad_a = grad * step * transition * previous;
+                    atomicAdd(grad_b + _bc_offset, grad * step * _u);
+                    atomicAdd(grad_c + _bc_offset, _grad_output * hidden_state[forward_index]);
+                    _grad_u += grad * step * b[_bc_offset];
+                    _grad_delta +=
+                        grad * (coefficient * transition * previous + b[_bc_offset] * _u);
                 }
 
-                if (threadIdx.x == scan_threads_per_block - 1)
-                {
-                    carry = grad_state;
+                const scalar_t grad_a_sum = Reduce(reduction_storage).Sum(_grad_a);
+
+                if (thread_index == 0) {
+                    atomicAdd(grad_a + feature_index * num_states + state_index, grad_a_sum);
                 }
 
                 __syncthreads();
             }
+
+            if (valid) {
+                grad_u[reverse_offset] = _grad_u;
+                grad_delta[reverse_offset] = _grad_delta;
+            }
+
+            __syncthreads();
         }
-    }
+        __syncthreads();
 
-    template <typename scalar_t, int scan_threads_per_block>
-    void selective_scan_forward_cuda_impl(const torch::Tensor &input, const torch::Tensor &drive,
-                                          torch::Tensor &hidden_state)
-    {
-        const dim3 grid(static_cast<unsigned int>(input.size(0)),
-                        static_cast<unsigned int>(input.size(2)));
-        const auto stream = at::cuda::getCurrentCUDAStream().stream();
-        forward_kernel<scalar_t, scan_threads_per_block>
-            <<<grid, scan_threads_per_block, 0, stream>>>(
-                input.data_ptr<scalar_t>(), drive.data_ptr<scalar_t>(),
-                hidden_state.data_ptr<scalar_t>(), input.size(0), input.size(1), input.size(2),
-                input.size(3));
-        C10_CUDA_KERNEL_LAUNCH_CHECK();
-    }
+        const scalar_t grad_d_sum = Reduce(reduction_storage).Sum(_grad_d);
 
-    template <typename scalar_t, int scan_threads_per_block>
-    void selective_scan_backward_cuda_impl(const torch::Tensor &grad_hidden_state,
-                                           const torch::Tensor &input,
-                                           const torch::Tensor &hidden_state,
-                                           torch::Tensor &grad_input, torch::Tensor &grad_drive)
-    {
-        const dim3 grid(static_cast<unsigned int>(input.size(0)),
-                        static_cast<unsigned int>(input.size(2)));
-        const auto stream = at::cuda::getCurrentCUDAStream().stream();
-        backward_kernel<scalar_t, scan_threads_per_block>
-            <<<grid, scan_threads_per_block, 0, stream>>>(
-                grad_hidden_state.data_ptr<scalar_t>(), input.data_ptr<scalar_t>(),
-                hidden_state.data_ptr<scalar_t>(), grad_input.data_ptr<scalar_t>(),
-                grad_drive.data_ptr<scalar_t>(), input.size(0), input.size(1), input.size(2),
-                input.size(3));
-        C10_CUDA_KERNEL_LAUNCH_CHECK();
+        if (thread_index == 0) {
+            atomicAdd(grad_d + feature_index, grad_d_sum);
+        }
     }
 }  // namespace
 
-/**
- * @param input Recurrence coefficient a, shape (batch_size, timesteps, num_features, num_states).
- * @param drive Input contribution b * u, same shape as input.
- * @return Hidden states with the same shape as input.
- */
-torch::Tensor selective_scan_forward_cuda(const torch::Tensor &input, const torch::Tensor &drive)
-{
-    const c10::cuda::CUDAGuard device_guard(input.device());
-    auto hidden_state = torch::empty_like(input);
-    const int64_t timesteps = input.size(1);
+std::vector<at::Tensor> selective_scan_forward_cuda(const at::Tensor &u, const at::Tensor &a,
+                                                    const at::Tensor &b, const at::Tensor &c,
+                                                    const at::Tensor &d, const at::Tensor &delta) {
+    const c10::cuda::CUDAGuard guard(u.device());
+    const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
+    const auto num_states = a.size(1), num_chunks = (timesteps + kChunk - 1) / kChunk;
+    auto output = torch::empty_like(u);
+    auto last_states =
+        torch::empty({batch_size, num_features, num_chunks, num_states}, u.options());
+    const dim3 grid(batch_size, num_features);
+    const auto stream = at::cuda::getCurrentCUDAStream().stream();
 
-    // based on official implementation
-    AT_DISPATCH_FLOATING_TYPES(
-        input.scalar_type(), "selective_scan_state_forward",
-        [&]
-        {
-            if (timesteps <= 512)
-            {
-                selective_scan_forward_cuda_impl<scalar_t, 32>(input, drive, hidden_state);
-            }
-            else if (timesteps <= 1024)
-            {
-                selective_scan_forward_cuda_impl<scalar_t, 64>(input, drive, hidden_state);
-            }
-            else
-            {
-                selective_scan_forward_cuda_impl<scalar_t, 128>(input, drive, hidden_state);
-            }
-        });
+    AT_DISPATCH_FLOATING_TYPES(u.scalar_type(), "selective_scan_forward", [&] {
+        forward_kernel<scalar_t><<<grid, kChunk, 0, stream>>>(
+            u.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(), b.data_ptr<scalar_t>(),
+            c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(), delta.data_ptr<scalar_t>(),
+            output.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(), num_features,
+            num_states, timesteps, num_chunks);
+    });
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return hidden_state;
+    return {output, last_states};
 }
 
-/**
- * @param grad_hidden_state Gradient of hidden_state, shape (batch_size, timesteps, num_features,
- * num_states).
- * @param input Recurrence coefficient a from the forward pass, same shape.
- * @param hidden_state Hidden states from the forward pass, same shape.
- * @return Gradients of input and drive, in that order, each with the same shape.
- */
-std::vector<torch::Tensor> selective_scan_backward_cuda(const torch::Tensor &grad_hidden_state,
-                                                        const torch::Tensor &input,
-                                                        const torch::Tensor &hidden_state)
-{
-    const c10::cuda::CUDAGuard device_guard(input.device());
-    auto grad_input = torch::empty_like(input);
-    auto grad_drive = torch::empty_like(input);
-    const int64_t timesteps = input.size(1);
+std::vector<at::Tensor> selective_scan_backward_cuda(const at::Tensor &grad_output,
+                                                     const at::Tensor &u, const at::Tensor &a,
+                                                     const at::Tensor &b, const at::Tensor &c,
+                                                     const at::Tensor &d, const at::Tensor &delta,
+                                                     const at::Tensor &last_states) {
+    const c10::cuda::CUDAGuard guard(u.device());
+    const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
+    const auto num_states = a.size(1), num_chunks = last_states.size(2);
+    auto grad_u = torch::empty_like(u);
+    auto grad_a = torch::zeros_like(a);
+    auto grad_b = torch::zeros_like(b);
+    auto grad_c = torch::zeros_like(c);
+    auto grad_d = torch::zeros_like(d);
+    auto grad_delta = torch::zeros_like(delta);
+    auto grad_carry = torch::empty({batch_size, num_features, num_states}, u.options());
+    const auto stream = at::cuda::getCurrentCUDAStream().stream();
+    const dim3 grid(batch_size, num_features);
 
-    AT_DISPATCH_FLOATING_TYPES(
-        input.scalar_type(), "selective_scan_state_backward",
-        [&]
-        {
-            if (timesteps <= 512)
-            {
-                selective_scan_backward_cuda_impl<scalar_t, 32>(
-                    grad_hidden_state, input, hidden_state, grad_input, grad_drive);
-            }
-            else if (timesteps <= 1024)
-            {
-                selective_scan_backward_cuda_impl<scalar_t, 64>(
-                    grad_hidden_state, input, hidden_state, grad_input, grad_drive);
-            }
-            else
-            {
-                selective_scan_backward_cuda_impl<scalar_t, 128>(
-                    grad_hidden_state, input, hidden_state, grad_input, grad_drive);
-            }
-        });
+    AT_DISPATCH_FLOATING_TYPES(u.scalar_type(), "selective_scan_backward", [&] {
+        backward_kernel<scalar_t><<<grid, 128, 0, stream>>>(
+            grad_output.data_ptr<scalar_t>(), u.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(),
+            b.data_ptr<scalar_t>(), c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(),
+            delta.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(),
+            grad_carry.data_ptr<scalar_t>(), grad_u.data_ptr<scalar_t>(),
+            grad_a.data_ptr<scalar_t>(), grad_b.data_ptr<scalar_t>(), grad_c.data_ptr<scalar_t>(),
+            grad_d.data_ptr<scalar_t>(), grad_delta.data_ptr<scalar_t>(), num_features, num_states,
+            timesteps, num_chunks);
+    });
 
-    return {grad_input, grad_drive};
+    C10_CUDA_KERNEL_LAUNCH_CHECK();
+
+    return {grad_u, grad_a, grad_b, grad_c, grad_d, grad_delta};
 }
