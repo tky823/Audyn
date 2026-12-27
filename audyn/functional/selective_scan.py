@@ -17,15 +17,16 @@ def selective_scan(
     """Compute a selective recurrence with zero initial state.
 
     Args:
-        u: Input, shape ``(batch_size, num_features, timesteps)``.
-        a: State coefficient, shape ``(num_features, num_states)``.
-        b: Input coefficient, shape ``(batch_size, num_states, timesteps)``.
-        c: Output coefficient, shape ``(batch_size, num_states, timesteps)``.
-        d: Skip coefficient, shape ``(num_features,)``.
-        delta: Transformed step size, shape ``(batch_size, num_features, timesteps)``.
+        u (torch.Tensor): Input of shape ``(batch_size, num_features, timesteps)``.
+        a (torch.Tensor): State coefficient of shape ``(num_features, num_states)``.
+        b (torch.Tensor): Input coefficient of shape ``(batch_size, num_states, timesteps)``.
+        c (torch.Tensor): Output coefficient of shape ``(batch_size, num_states, timesteps)``.
+        d (torch.Tensor): Skip coefficient of shape ``(num_features,)``.
+        delta (torch.Tensor): Transformed step size of shape
+            ``(batch_size, num_features, timesteps)``.
 
     Returns:
-        Output, shape ``(batch_size, num_features, timesteps)``.
+        torch.Tensor: Output of shape ``(batch_size, num_features, timesteps)``.
 
     All inputs must share a device and have float32 or float64 dtype. No softplus
     is applied to ``delta``. Coefficients ``b`` and ``c`` are shared over features.
@@ -141,12 +142,15 @@ def _selective_scan(
 
     for timestep in range(u.size(-1)):
         step = delta[:, :, timestep]
+        _u = u[:, :, timestep]
         _a = torch.exp(step.unsqueeze(-1) * a)
-        hidden_state = _a * hidden_state + (step * u[:, :, timestep]).unsqueeze(dim=-1) * b[
-            :, :, timestep
-        ].unsqueeze(dim=1)
-        _drive = d * u[:, :, timestep]
-        output.append((hidden_state * c[:, :, timestep].unsqueeze(dim=1)).sum(dim=-1) + _drive)
+        _b = b[:, :, timestep]
+        _c = c[:, :, timestep]
+        _b = step * _u * _b
+        hidden_state = _a * hidden_state + _b.unsqueeze(dim=1)
+        _c = hidden_state * _c.unsqueeze(dim=1)
+        _drive = d * _u
+        output.append(_c.sum(dim=-1) + _drive)
 
     output = torch.stack(output, dim=-1)
 

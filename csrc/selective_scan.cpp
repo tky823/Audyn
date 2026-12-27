@@ -2,16 +2,16 @@
 
 #include <torch/extension.h>
 
-#include <vector>
+#include <tuple>
 
-std::vector<at::Tensor> selective_scan_forward_cuda(const at::Tensor &u, const at::Tensor &a,
-                                                    const at::Tensor &b, const at::Tensor &c,
-                                                    const at::Tensor &d, const at::Tensor &delta);
-std::vector<at::Tensor> selective_scan_backward_cuda(const at::Tensor &grad_output,
-                                                     const at::Tensor &u, const at::Tensor &a,
-                                                     const at::Tensor &b, const at::Tensor &c,
-                                                     const at::Tensor &d, const at::Tensor &delta,
-                                                     const at::Tensor &last_states);
+std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
+    const at::Tensor &u, const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+    const at::Tensor &d, const at::Tensor &delta);
+std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &u,
+                             const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+                             const at::Tensor &d, const at::Tensor &delta,
+                             const at::Tensor &last_states);
 
 namespace {
     void check_tensor(const at::Tensor &tensor, const char *name, int dims,
@@ -49,18 +49,18 @@ namespace {
 }  // namespace
 
 namespace audyn {
-    std::vector<at::Tensor> selective_scan_forward(const at::Tensor &u, const at::Tensor &a,
-                                                   const at::Tensor &b, const at::Tensor &c,
-                                                   const at::Tensor &d, const at::Tensor &delta) {
+    std::tuple<at::Tensor, at::Tensor> selective_scan_forward(
+        const at::Tensor &u, const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+        const at::Tensor &d, const at::Tensor &delta) {
         check_inputs(u, a, b, c, d, delta);
         return selective_scan_forward_cuda(u, a, b, c, d, delta);
     }
 
-    std::vector<at::Tensor> selective_scan_backward(const at::Tensor &grad_output,
-                                                    const at::Tensor &u, const at::Tensor &a,
-                                                    const at::Tensor &b, const at::Tensor &c,
-                                                    const at::Tensor &d, const at::Tensor &delta,
-                                                    const at::Tensor &last_states) {
+    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+    selective_scan_backward(const at::Tensor &grad_output, const at::Tensor &u,
+                            const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+                            const at::Tensor &d, const at::Tensor &delta,
+                            const at::Tensor &last_states) {
         check_inputs(u, a, b, c, d, delta);
         check_tensor(grad_output, "grad_output", 3, u);
         check_tensor(last_states, "last_states", 4, u);

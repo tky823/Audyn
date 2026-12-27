@@ -69,7 +69,10 @@ namespace {
                     sum += c[bc_offset] * hidden_state;
                 }
 
-                if (thread_index == kChunk - 1) {
+                const int64_t chunk_size =
+                    timesteps - chunk * kChunk < kChunk ? timesteps - chunk * kChunk : kChunk;
+
+                if (thread_index == chunk_size - 1) {
                     last_states[chunk_offset + chunk * num_states + state_index] = hidden_state;
                 }
 
@@ -220,9 +223,9 @@ namespace {
     }
 }  // namespace
 
-std::vector<at::Tensor> selective_scan_forward_cuda(const at::Tensor &u, const at::Tensor &a,
-                                                    const at::Tensor &b, const at::Tensor &c,
-                                                    const at::Tensor &d, const at::Tensor &delta) {
+std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
+    const at::Tensor &u, const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+    const at::Tensor &d, const at::Tensor &delta) {
     const c10::cuda::CUDAGuard guard(u.device());
     const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
     const auto num_states = a.size(1), num_chunks = (timesteps + kChunk - 1) / kChunk;
@@ -241,14 +244,14 @@ std::vector<at::Tensor> selective_scan_forward_cuda(const at::Tensor &u, const a
     });
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return {output, last_states};
+    return std::make_tuple(output, last_states);
 }
 
-std::vector<at::Tensor> selective_scan_backward_cuda(const at::Tensor &grad_output,
-                                                     const at::Tensor &u, const at::Tensor &a,
-                                                     const at::Tensor &b, const at::Tensor &c,
-                                                     const at::Tensor &d, const at::Tensor &delta,
-                                                     const at::Tensor &last_states) {
+std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &u,
+                             const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+                             const at::Tensor &d, const at::Tensor &delta,
+                             const at::Tensor &last_states) {
     const c10::cuda::CUDAGuard guard(u.device());
     const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
     const auto num_states = a.size(1), num_chunks = last_states.size(2);
@@ -275,5 +278,5 @@ std::vector<at::Tensor> selective_scan_backward_cuda(const at::Tensor &grad_outp
 
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return {grad_u, grad_a, grad_b, grad_c, grad_d, grad_delta};
+    return std::make_tuple(grad_u, grad_a, grad_b, grad_c, grad_d, grad_delta);
 }
