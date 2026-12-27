@@ -1,10 +1,9 @@
 #include "audyn.h"
 
-torch::Tensor selective_scan_state_forward_cuda(const torch::Tensor &input,
-                                                const torch::Tensor &drive);
-std::vector<torch::Tensor> selective_scan_state_backward_cuda(
-    const torch::Tensor &grad_hidden_state, const torch::Tensor &input,
-    const torch::Tensor &hidden_state);
+torch::Tensor selective_scan_forward_cuda(const torch::Tensor &input, const torch::Tensor &drive);
+std::vector<torch::Tensor> selective_scan_backward_cuda(const torch::Tensor &grad_hidden_state,
+                                                        const torch::Tensor &input,
+                                                        const torch::Tensor &hidden_state);
 
 namespace
 {
@@ -41,7 +40,7 @@ namespace audyn
         TORCH_CHECK(input.scalar_type() == drive.scalar_type(),
                     "input and drive must have the same dtype");
 
-        return selective_scan_state_forward_cuda(input, drive);
+        return selective_scan_forward_cuda(input, drive);
     }
 
     /**
@@ -71,7 +70,7 @@ namespace audyn
                         input.scalar_type() == grad_hidden_state.scalar_type(),
                     "input, hidden_state, and grad_hidden_state must have the same dtype");
 
-        return selective_scan_state_backward_cuda(grad_hidden_state, input, hidden_state);
+        return selective_scan_backward_cuda(grad_hidden_state, input, hidden_state);
     }
 }  // namespace audyn
 

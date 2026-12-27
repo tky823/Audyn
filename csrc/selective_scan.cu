@@ -197,9 +197,8 @@ namespace
     }
 
     template <typename scalar_t, int scan_threads_per_block>
-    void selective_scan_state_forward_cuda_impl(const torch::Tensor &input,
-                                                const torch::Tensor &drive,
-                                                torch::Tensor &hidden_state)
+    void selective_scan_forward_cuda_impl(const torch::Tensor &input, const torch::Tensor &drive,
+                                          torch::Tensor &hidden_state)
     {
         const dim3 grid(static_cast<unsigned int>(input.size(0)),
                         static_cast<unsigned int>(input.size(2)));
@@ -213,11 +212,10 @@ namespace
     }
 
     template <typename scalar_t, int scan_threads_per_block>
-    void selective_scan_state_backward_cuda_impl(const torch::Tensor &grad_hidden_state,
-                                                 const torch::Tensor &input,
-                                                 const torch::Tensor &hidden_state,
-                                                 torch::Tensor &grad_input,
-                                                 torch::Tensor &grad_drive)
+    void selective_scan_backward_cuda_impl(const torch::Tensor &grad_hidden_state,
+                                           const torch::Tensor &input,
+                                           const torch::Tensor &hidden_state,
+                                           torch::Tensor &grad_input, torch::Tensor &grad_drive)
     {
         const dim3 grid(static_cast<unsigned int>(input.size(0)),
                         static_cast<unsigned int>(input.size(2)));
@@ -237,8 +235,7 @@ namespace
  * @param drive Input contribution b * u, same shape as input.
  * @return Hidden states with the same shape as input.
  */
-torch::Tensor selective_scan_state_forward_cuda(const torch::Tensor &input,
-                                                const torch::Tensor &drive)
+torch::Tensor selective_scan_forward_cuda(const torch::Tensor &input, const torch::Tensor &drive)
 {
     const c10::cuda::CUDAGuard device_guard(input.device());
     auto hidden_state = torch::empty_like(input);
@@ -251,15 +248,15 @@ torch::Tensor selective_scan_state_forward_cuda(const torch::Tensor &input,
         {
             if (timesteps <= 512)
             {
-                selective_scan_state_forward_cuda_impl<scalar_t, 32>(input, drive, hidden_state);
+                selective_scan_forward_cuda_impl<scalar_t, 32>(input, drive, hidden_state);
             }
             else if (timesteps <= 1024)
             {
-                selective_scan_state_forward_cuda_impl<scalar_t, 64>(input, drive, hidden_state);
+                selective_scan_forward_cuda_impl<scalar_t, 64>(input, drive, hidden_state);
             }
             else
             {
-                selective_scan_state_forward_cuda_impl<scalar_t, 128>(input, drive, hidden_state);
+                selective_scan_forward_cuda_impl<scalar_t, 128>(input, drive, hidden_state);
             }
         });
 
@@ -273,9 +270,9 @@ torch::Tensor selective_scan_state_forward_cuda(const torch::Tensor &input,
  * @param hidden_state Hidden states from the forward pass, same shape.
  * @return Gradients of input and drive, in that order, each with the same shape.
  */
-std::vector<torch::Tensor> selective_scan_state_backward_cuda(
-    const torch::Tensor &grad_hidden_state, const torch::Tensor &input,
-    const torch::Tensor &hidden_state)
+std::vector<torch::Tensor> selective_scan_backward_cuda(const torch::Tensor &grad_hidden_state,
+                                                        const torch::Tensor &input,
+                                                        const torch::Tensor &hidden_state)
 {
     const c10::cuda::CUDAGuard device_guard(input.device());
     auto grad_input = torch::empty_like(input);
@@ -288,17 +285,17 @@ std::vector<torch::Tensor> selective_scan_state_backward_cuda(
         {
             if (timesteps <= 512)
             {
-                selective_scan_state_backward_cuda_impl<scalar_t, 32>(
+                selective_scan_backward_cuda_impl<scalar_t, 32>(
                     grad_hidden_state, input, hidden_state, grad_input, grad_drive);
             }
             else if (timesteps <= 1024)
             {
-                selective_scan_state_backward_cuda_impl<scalar_t, 64>(
+                selective_scan_backward_cuda_impl<scalar_t, 64>(
                     grad_hidden_state, input, hidden_state, grad_input, grad_drive);
             }
             else
             {
-                selective_scan_state_backward_cuda_impl<scalar_t, 128>(
+                selective_scan_backward_cuda_impl<scalar_t, 128>(
                     grad_hidden_state, input, hidden_state, grad_input, grad_drive);
             }
         });
