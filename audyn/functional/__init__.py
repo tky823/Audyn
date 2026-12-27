@@ -6,6 +6,7 @@ from .positional_encoding import (
     partial_rotary_positional_embedding,
     rotary_positional_embedding,
 )
+from .selective_scan import selective_scan
 from .vector_quantization import quantize_vector
 
 __all__ = [
@@ -18,4 +19,5 @@ __all__ = [
     "rotary_positional_embedding",
     "extrapolatable_rotary_positional_embedding",
     "partial_rotary_positional_embedding",
+    "selective_scan",
 ]
