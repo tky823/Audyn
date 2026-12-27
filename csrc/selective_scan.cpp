@@ -1,6 +1,8 @@
 #include "audyn.h"
+#include "selective_scan.h"
 
 #include <torch/extension.h>
+#include <ATen/cuda/CUDAContext.h>
 
 #include <tuple>
 
@@ -39,6 +41,10 @@ namespace {
         const auto num_states = a.size(1);
         TORCH_CHECK(batch_size > 0 && num_features > 0 && timesteps > 0 && num_states > 0,
                     "all dimensions must be positive");
+        const auto *device_properties = at::cuda::getDeviceProperties(u.get_device());
+        const int64_t max_num_features = device_properties->maxGridSize[1];
+        TORCH_CHECK(num_features <= max_num_features, "num_features must be at most ",
+                    max_num_features, " (device grid.y limit)");
         TORCH_CHECK(a.size(0) == num_features, "a must be (feature, state)");
         TORCH_CHECK(b.size(0) == batch_size && b.size(1) == num_states && b.size(2) == timesteps,
                     "b must be (batch, state, time)");
@@ -65,8 +71,10 @@ namespace audyn {
         check_tensor(grad_output, "grad_output", 3, u);
         check_tensor(last_states, "last_states", 4, u);
         TORCH_CHECK(grad_output.sizes() == u.sizes(), "grad_output must match u");
+        const int scan_threads_per_block = get_scan_threads_per_block(u.size(2));
         TORCH_CHECK(last_states.size(0) == u.size(0) && last_states.size(1) == u.size(1) &&
-                        last_states.size(2) == (u.size(2) + 127) / 128 &&
+                        last_states.size(2) ==
+                            (u.size(2) + scan_threads_per_block - 1) / scan_threads_per_block &&
                         last_states.size(3) == a.size(1),
                     "invalid last_states shape");
         return selective_scan_backward_cuda(grad_output, u, a, b, c, d, delta, last_states);

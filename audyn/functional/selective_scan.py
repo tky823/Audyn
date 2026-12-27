@@ -30,6 +30,7 @@ def selective_scan(
 
     All inputs must share a device and have float32 or float64 dtype. No softplus
     is applied to ``delta``. Coefficients ``b`` and ``c`` are shared over features.
+    On CUDA, ``num_features`` must not exceed the device's grid.y limit.
     """
     tensors = (u, a, b, c, d, delta)
 
@@ -146,10 +147,12 @@ def _selective_scan(
         _a = torch.exp(step.unsqueeze(-1) * a)
         _b = b[:, :, timestep]
         _c = c[:, :, timestep]
-        _b = step * _u * _b
-        hidden_state = _a * hidden_state + _b.unsqueeze(dim=1)
-        _c = hidden_state * _c.unsqueeze(dim=1)
         _drive = d * _u
+        _u = step * _u
+        _b = _u.unsqueeze(dim=-1) * _b.unsqueeze(dim=1)
+        hidden_state = _a * hidden_state + _b
+        _c = hidden_state * _c.unsqueeze(dim=1)
+
         output.append(_c.sum(dim=-1) + _drive)
 
     output = torch.stack(output, dim=-1)

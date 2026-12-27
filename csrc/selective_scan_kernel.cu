@@ -1,16 +1,16 @@
 #include <torch/extension.h>
 
+#include "selective_scan.h"
+
 #include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAGuard.h>
 #include <cub/block/block_reduce.cuh>
 #include <cub/block/block_scan.cuh>
 
-#include <vector>
+#include <tuple>
 
 namespace {
-    constexpr int kChunk = 128;
-
     template <typename scalar_t>
     struct Affine {
         scalar_t weight;
@@ -25,12 +25,13 @@ namespace {
         }
     };
 
-    template <typename scalar_t>
+    template <typename scalar_t, int scan_threads_per_block>
     __global__ void forward_kernel(const scalar_t *u, const scalar_t *a, const scalar_t *b,
                                    const scalar_t *c, const scalar_t *d, const scalar_t *delta,
                                    scalar_t *output, scalar_t *last_states, int64_t num_features,
                                    int64_t num_states, int64_t timesteps, int64_t num_chunks) {
-        using Scan = cub::BlockScan<Affine<scalar_t>, kChunk>;
+        constexpr int kChunk = scan_threads_per_block;
+        using Scan = cub::BlockScan<Affine<scalar_t>, scan_threads_per_block>;
         __shared__ typename Scan::TempStorage storage;
         const int64_t batch_index = blockIdx.x, feature_index = blockIdx.y;
         const int64_t thread_index = threadIdx.x;
@@ -87,7 +88,7 @@ namespace {
         }
     }
 
-    template <typename scalar_t>
+    template <typename scalar_t, int scan_threads_per_block>
     __global__ void backward_kernel(const scalar_t *grad_output, const scalar_t *u,
                                     const scalar_t *a, const scalar_t *b, const scalar_t *c,
                                     const scalar_t *d, const scalar_t *delta,
@@ -96,8 +97,9 @@ namespace {
                                     scalar_t *grad_c, scalar_t *grad_d, scalar_t *grad_delta,
                                     int64_t num_features, int64_t num_states, int64_t timesteps,
                                     int64_t num_chunks) {
-        using Scan = cub::BlockScan<Affine<scalar_t>, kChunk>;
-        using Reduce = cub::BlockReduce<scalar_t, kChunk>;
+        constexpr int kChunk = scan_threads_per_block;
+        using Scan = cub::BlockScan<Affine<scalar_t>, scan_threads_per_block>;
+        using Reduce = cub::BlockReduce<scalar_t, scan_threads_per_block>;
         __shared__ typename Scan::TempStorage storage;
         __shared__ typename Reduce::TempStorage reduction_storage;
         __shared__ scalar_t hidden_state[kChunk];
@@ -228,7 +230,9 @@ std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
     const at::Tensor &d, const at::Tensor &delta) {
     const c10::cuda::CUDAGuard guard(u.device());
     const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
-    const auto num_states = a.size(1), num_chunks = (timesteps + kChunk - 1) / kChunk;
+    const auto num_states = a.size(1);
+    const int scan_threads_per_block = audyn::get_scan_threads_per_block(timesteps);
+    const int64_t num_chunks = (timesteps + scan_threads_per_block - 1) / scan_threads_per_block;
     auto output = torch::empty_like(u);
     auto last_states =
         torch::empty({batch_size, num_features, num_chunks, num_states}, u.options());
@@ -236,15 +240,18 @@ std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
     const auto stream = at::cuda::getCurrentCUDAStream().stream();
 
     AT_DISPATCH_FLOATING_TYPES(u.scalar_type(), "selective_scan_forward", [&] {
-        forward_kernel<scalar_t><<<grid, kChunk, 0, stream>>>(
-            u.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(), b.data_ptr<scalar_t>(),
-            c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(), delta.data_ptr<scalar_t>(),
-            output.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(), num_features,
-            num_states, timesteps, num_chunks);
+        audyn::dispatch_scan_threads(timesteps, [&](auto threads) {
+            using ScanThreads = decltype(threads);
+            forward_kernel<scalar_t, ScanThreads::value><<<grid, ScanThreads::value, 0, stream>>>(
+                u.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(), b.data_ptr<scalar_t>(),
+                c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(), delta.data_ptr<scalar_t>(),
+                output.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(), num_features,
+                num_states, timesteps, num_chunks);
+        });
     });
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return std::make_tuple(output, last_states);
+    return {output, last_states};
 }
 
 std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
@@ -255,6 +262,9 @@ selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &u,
     const c10::cuda::CUDAGuard guard(u.device());
     const auto batch_size = u.size(0), num_features = u.size(1), timesteps = u.size(2);
     const auto num_states = a.size(1), num_chunks = last_states.size(2);
+    const int scan_threads_per_block = audyn::get_scan_threads_per_block(timesteps);
+    TORCH_CHECK(num_chunks == (timesteps + scan_threads_per_block - 1) / scan_threads_per_block,
+                "last_states chunk count does not match timestep dispatch");
     auto grad_u = torch::empty_like(u);
     auto grad_a = torch::zeros_like(a);
     auto grad_b = torch::zeros_like(b);
@@ -266,17 +276,20 @@ selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &u,
     const dim3 grid(batch_size, num_features);
 
     AT_DISPATCH_FLOATING_TYPES(u.scalar_type(), "selective_scan_backward", [&] {
-        backward_kernel<scalar_t><<<grid, 128, 0, stream>>>(
-            grad_output.data_ptr<scalar_t>(), u.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(),
-            b.data_ptr<scalar_t>(), c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(),
-            delta.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(),
-            grad_carry.data_ptr<scalar_t>(), grad_u.data_ptr<scalar_t>(),
-            grad_a.data_ptr<scalar_t>(), grad_b.data_ptr<scalar_t>(), grad_c.data_ptr<scalar_t>(),
-            grad_d.data_ptr<scalar_t>(), grad_delta.data_ptr<scalar_t>(), num_features, num_states,
-            timesteps, num_chunks);
+        audyn::dispatch_scan_threads(timesteps, [&](auto threads) {
+            using ScanThreads = decltype(threads);
+            backward_kernel<scalar_t, ScanThreads::value><<<grid, ScanThreads::value, 0, stream>>>(
+                grad_output.data_ptr<scalar_t>(), u.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(),
+                b.data_ptr<scalar_t>(), c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(),
+                delta.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(),
+                grad_carry.data_ptr<scalar_t>(), grad_u.data_ptr<scalar_t>(),
+                grad_a.data_ptr<scalar_t>(), grad_b.data_ptr<scalar_t>(),
+                grad_c.data_ptr<scalar_t>(), grad_d.data_ptr<scalar_t>(),
+                grad_delta.data_ptr<scalar_t>(), num_features, num_states, timesteps, num_chunks);
+        });
     });
 
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return std::make_tuple(grad_u, grad_a, grad_b, grad_c, grad_d, grad_delta);
+    return {grad_u, grad_a, grad_b, grad_c, grad_d, grad_delta};
 }
