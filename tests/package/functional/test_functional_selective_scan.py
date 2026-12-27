@@ -29,18 +29,8 @@ def _reference(
     return torch.stack(outputs, dim=1)
 
 
-def test_selective_scan_rejects_cpu_tensors() -> None:
-    u = torch.ones(1, 1, 1)
-    a = torch.ones(1, 1, 1, 1)
-
-    with pytest.raises(ValueError, match="CUDA"):
-        selective_scan(u, a, a, u, torch.ones(1))
-
-
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-def test_selective_scan_matches_reference_and_gradients() -> None:
+def _check_matches_reference_and_gradients(device: str, timesteps: int) -> None:
     torch.manual_seed(0)
-    timesteps = 33
     dtype = torch.float64
     shapes = [
         (2, timesteps, 3),
@@ -49,7 +39,7 @@ def test_selective_scan_matches_reference_and_gradients() -> None:
         (2, timesteps, 4),
         (3,),
     ]
-    inputs = [torch.randn(shape, device="cuda", dtype=dtype).requires_grad_() for shape in shapes]
+    inputs = [torch.randn(shape, device=device, dtype=dtype).requires_grad_() for shape in shapes]
     expected_inputs = [x.detach().clone().requires_grad_() for x in inputs]
 
     outputs = selective_scan(*inputs)
@@ -65,3 +55,12 @@ def test_selective_scan_matches_reference_and_gradients() -> None:
         torch.testing.assert_close(
             output_gradient, expected_gradient, atol=tolerance, rtol=tolerance
         )
+
+
+def test_selective_scan_cpu() -> None:
+    _check_matches_reference_and_gradients("cpu", 3)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+def test_selective_scan_cuda() -> None:
+    _check_matches_reference_and_gradients("cuda", 33)
