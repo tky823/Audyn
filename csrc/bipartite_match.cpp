@@ -7,12 +7,10 @@
 
 #include "audyn.h"
 
-namespace audyn
-{
+namespace audyn {
     std::tuple<at::Tensor, at::Tensor, at::Tensor> compute_bipartite_match_precision_recall_fscore(
         at::Tensor input, at::Tensor target, at::Tensor input_lengths, at::Tensor target_lengths,
-        const float tolerance)
-    {
+        const float tolerance) {
         TORCH_CHECK(input.dim() == 2,
                     "input must be a 2D tensor of shape (batch_size, max_input_len)");
         TORCH_CHECK(target.dim() == 2,
@@ -51,77 +49,63 @@ namespace audyn
         int64_t num_threads = torch::get_num_threads();
         int64_t grain_size = std::ceil((batch_size - 1) / num_threads) + 1;
 
-        torch::parallel_for(
-            0, batch_size, grain_size,
-            [&](int64_t start, int64_t end)
-            {
-                for (int64_t batch_idx = start; batch_idx < end; batch_idx++)
-                {
-                    const float *_input = input_ptr + batch_idx * max_input_nodes;
-                    const float *_target = target_ptr + batch_idx * max_target_nodes;
+        torch::parallel_for(0, batch_size, grain_size, [&](int64_t start, int64_t end) {
+            for (int64_t batch_idx = start; batch_idx < end; batch_idx++) {
+                const float *_input = input_ptr + batch_idx * max_input_nodes;
+                const float *_target = target_ptr + batch_idx * max_target_nodes;
 
-                    int64_t num_inputs = input_lengths_ptr[batch_idx];
-                    int64_t num_targets = target_lengths_ptr[batch_idx];
+                int64_t num_inputs = input_lengths_ptr[batch_idx];
+                int64_t num_targets = target_lengths_ptr[batch_idx];
 
-                    num_inputs = std::min(num_inputs, max_input_nodes);
-                    num_targets = std::min(num_targets, max_target_nodes);
+                num_inputs = std::min(num_inputs, max_input_nodes);
+                num_targets = std::min(num_targets, max_target_nodes);
 
-                    int64_t i = 0;
-                    int64_t j = 0;
-                    int64_t tp = 0;
+                int64_t i = 0;
+                int64_t j = 0;
+                int64_t tp = 0;
 
-                    while (i < num_inputs && j < num_targets)
-                    {
-                        float x_i = _input[i];
-                        float y_j = _target[j];
+                while (i < num_inputs && j < num_targets) {
+                    float x_i = _input[i];
+                    float y_j = _target[j];
 
-                        if (std::abs(x_i - y_j) <= tolerance)
-                        {
-                            tp++;
-                            i++;
-                            j++;
-                        }
-                        else if (x_i < y_j)
-                        {
-                            i++;
-                        }
-                        else
-                        {
-                            j++;
-                        }
+                    if (std::abs(x_i - y_j) <= tolerance) {
+                        tp++;
+                        i++;
+                        j++;
+                    } else if (x_i < y_j) {
+                        i++;
+                    } else {
+                        j++;
                     }
-
-                    float _precision = 0.0f;
-                    float _recall = 0.0f;
-                    float _f_score = 0.0f;
-
-                    if (num_inputs > 0)
-                    {
-                        _precision = static_cast<float>(tp) / num_inputs;
-                    }
-
-                    if (num_targets > 0)
-                    {
-                        _recall = static_cast<float>(tp) / num_targets;
-                    }
-
-                    if (_precision + _recall > 0.0f)
-                    {
-                        _f_score = (2.0f * _precision * _recall) / (_precision + _recall);
-                    }
-
-                    precision_ptr[batch_idx] = _precision;
-                    recall_ptr[batch_idx] = _recall;
-                    f_score_ptr[batch_idx] = _f_score;
                 }
-            });
+
+                float _precision = 0.0f;
+                float _recall = 0.0f;
+                float _f_score = 0.0f;
+
+                if (num_inputs > 0) {
+                    _precision = static_cast<float>(tp) / num_inputs;
+                }
+
+                if (num_targets > 0) {
+                    _recall = static_cast<float>(tp) / num_targets;
+                }
+
+                if (_precision + _recall > 0.0f) {
+                    _f_score = (2.0f * _precision * _recall) / (_precision + _recall);
+                }
+
+                precision_ptr[batch_idx] = _precision;
+                recall_ptr[batch_idx] = _recall;
+                f_score_ptr[batch_idx] = _f_score;
+            }
+        });
 
         return {precision, recall, f_score};
     }
 }
 
-PYBIND11_MODULE(TORCH_EXTENSION_NAME, m)
-{
+PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("compute_bipartite_match_precision_recall_fscore",
           &audyn::compute_bipartite_match_precision_recall_fscore,
           "Compute precision, recall, and F-score using bipartite matching");
