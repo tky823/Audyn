@@ -19,12 +19,12 @@ def _extension() -> ModuleType:
 class _ScanState(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: torch.autograd.function.FunctionCtx, a: torch.Tensor, drive: torch.Tensor
+        ctx: torch.autograd.function.FunctionCtx, input: torch.Tensor, drive: torch.Tensor
     ) -> torch.Tensor:
-        a = a.contiguous()
+        input = input.contiguous()
         drive = drive.contiguous()
-        hidden_state = _extension().forward(a, drive)
-        ctx.save_for_backward(a, hidden_state)
+        hidden_state = _extension().forward(input, drive)
+        ctx.save_for_backward(input, hidden_state)
 
         return hidden_state
 
@@ -32,9 +32,13 @@ class _ScanState(torch.autograd.Function):
     def backward(
         ctx: torch.autograd.function.FunctionCtx, grad_hidden_state: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        a, hidden_state = ctx.saved_tensors
+        input, hidden_state = ctx.saved_tensors
 
-        return tuple(_extension().backward(grad_hidden_state.contiguous(), a, hidden_state))
+        grad_input, grad_drive = _extension().backward(
+            grad_hidden_state.contiguous(), input, hidden_state
+        )
+
+        return grad_input, grad_drive
 
 
 def selective_scan(
