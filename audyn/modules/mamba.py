@@ -1,5 +1,6 @@
+import copy
 import math
-from typing import Optional
+from typing import Callable, Optional, Union
 
 import torch
 import torch.nn as nn
@@ -10,8 +11,120 @@ from torch.nn.modules.utils import _single
 from ..functional.selective_scan import selective_scan
 
 __all__ = [
+    "Mamba1Layer",
     "Mamba1",
 ]
+
+
+class Mamba1Layer(nn.Module):
+    """Mamba1 block with prenormalization and a residual connection.
+
+    This implements the unfused Mamba1 block as ``input + Mamba1(norm(input))``.
+    Residual addition is completed inside each block so blocks can be stacked
+    with ``nn.Sequential``. A final model normalization can be applied after the stack.
+
+    Args:
+        embed_dim (int): Input and output feature size.
+        hidden_size (int, optional): Internal Mamba1 feature size. Defaults to twice
+            ``embed_dim``.
+        kernel_size (int or tuple of int): Kernel size of the causal depthwise convolution.
+            Default: ``4``.
+        num_states (int): Number of states per internal feature. Default: ``16``.
+        delta_rank (int, optional): Rank of the step size projection. Defaults to
+            ``ceil(embed_dim / 16)``.
+        layer_norm_eps (float): Epsilon for the built-in RMS normalization.
+            Ignored when ``norm`` is a custom callable. Default: ``1e-5``.
+        batch_first (bool): Whether inputs use ``(batch_size, length, embed_dim)``.
+            Default: ``False``.
+        norm (bool, str, nn.Module or callable): ``True`` or ``"rms"`` selects RMS
+            normalization. A custom module or callable is deep-copied and must preserve
+            the input shape. ``False`` and ``None`` are not supported. Default: ``"rms"``.
+        mid_proj_bias (bool): Whether the Mamba1 middle projection has a bias.
+            Default: ``False``.
+        out_proj_bias (bool): Whether the Mamba1 output projection has a bias.
+            Default: ``False``.
+        reverse (bool): Whether Mamba1 scans in reverse. The output retains the original
+            sequence order. Default: ``False``.
+
+    """
+
+    def __init__(
+        self,
+        embed_dim: int,
+        hidden_size: Optional[int] = None,
+        kernel_size: _size_1_t = 4,
+        num_states: int = 16,
+        delta_rank: Optional[int] = None,
+        layer_norm_eps: float = 1e-5,
+        batch_first: bool = False,
+        norm: Optional[
+            Union[bool, str, nn.Module, Callable[[torch.Tensor], torch.Tensor]]
+        ] = "rms",
+        mid_proj_bias: bool = False,
+        out_proj_bias: bool = False,
+        reverse: bool = False,
+    ) -> None:
+        super().__init__()
+
+        self.mamba = Mamba1(
+            embed_dim,
+            hidden_size=hidden_size,
+            kernel_size=kernel_size,
+            num_states=num_states,
+            delta_rank=delta_rank,
+            batch_first=batch_first,
+            reverse=reverse,
+            mid_proj_bias=mid_proj_bias,
+            out_proj_bias=out_proj_bias,
+        )
+
+        if isinstance(norm, bool):
+            if norm:
+                if hasattr(nn, "RMSNorm"):
+                    norm_cls = nn.RMSNorm
+                else:
+                    from .normalization import RMSNorm
+
+                    norm_cls = RMSNorm
+            else:
+                raise ValueError("norm=False is not supported")
+
+            self.norm = norm_cls(embed_dim, eps=layer_norm_eps)
+        elif isinstance(norm, str):
+            if norm == "rms":
+                if hasattr(nn, "RMSNorm"):
+                    norm_cls = nn.RMSNorm
+                else:
+                    from .normalization import RMSNorm
+
+                    norm_cls = RMSNorm
+            else:
+                raise ValueError(f"Unsupported norm: {norm}")
+
+            self.norm = norm_cls(embed_dim, eps=layer_norm_eps)
+        elif callable(norm):
+            self.norm = copy.deepcopy(norm)
+        else:
+            raise ValueError(f"Unsupported norm: {norm}")
+
+        self.batch_first = batch_first
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """Apply normalization, Mamba1, and residual addition.
+
+        Args:
+            input (torch.Tensor): Sequence of shape ``(length, batch_size, embed_dim)``,
+                or ``(batch_size, length, embed_dim)`` if ``batch_first=True``.
+
+        Returns:
+            torch.Tensor: Output with the same shape as input.
+
+        """
+        x = self.norm(input)
+        x = self.mamba(x)
+        output = x + input
+
+        return output
 
 
 class Mamba1(nn.Module):
