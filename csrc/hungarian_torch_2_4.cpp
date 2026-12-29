@@ -11,14 +11,17 @@
 #include <vector>
 
 namespace {
+    template <typename scalar_t>
     struct State {
-        std::vector<float> row_potential, column_potential;
+        std::vector<scalar_t> row_potential, column_potential;
         std::vector<int64_t> assigned_column, assigned_row;
     };
 
-    State initialize(const float *cost, int64_t num_rows) {
-        State state{std::vector<float>(num_rows), std::vector<float>(num_rows, 0.0f),
-                    std::vector<int64_t>(num_rows, -1), std::vector<int64_t>(num_rows, -1)};
+    template <typename scalar_t>
+    State<scalar_t> initialize(const scalar_t *cost, int64_t num_rows) {
+        State<scalar_t> state{
+            std::vector<scalar_t>(num_rows), std::vector<scalar_t>(num_rows, scalar_t(0)),
+            std::vector<int64_t>(num_rows, -1), std::vector<int64_t>(num_rows, -1)};
         for (int64_t row_idx = 0; row_idx < num_rows; row_idx++) {
             state.row_potential[row_idx] = cost[row_idx * num_rows];
 
@@ -32,10 +35,11 @@ namespace {
         return state;
     }
 
-    int64_t search(const float *cost, int64_t num_rows, int64_t tgt_row_idx, State &state,
-                   std::vector<int64_t> &prev_rows) {
+    template <typename scalar_t>
+    int64_t search(const scalar_t *cost, int64_t num_rows, int64_t tgt_row_idx,
+                   State<scalar_t> &state, std::vector<int64_t> &prev_rows) {
         std::vector<bool> is_row_visited(num_rows, false), is_column_visited(num_rows, false);
-        std::vector<float> min_slack(num_rows);
+        std::vector<scalar_t> min_slack(num_rows);
         is_row_visited[tgt_row_idx] = true;
 
         for (int64_t column_idx = 0; column_idx < num_rows; column_idx++) {
@@ -55,7 +59,7 @@ namespace {
                 }
             }
 
-            const float _min_slack = min_slack[column_idx];
+            const scalar_t _min_slack = min_slack[column_idx];
 
             for (int64_t row_idx = 0; row_idx < num_rows; row_idx++) {
                 if (is_row_visited[row_idx]) {
@@ -84,9 +88,9 @@ namespace {
                     continue;
                 }
 
-                const float reduced_cost = cost[row_idx * num_rows + _column_idx] -
-                                           state.row_potential[row_idx] -
-                                           state.column_potential[_column_idx];
+                const scalar_t reduced_cost = cost[row_idx * num_rows + _column_idx] -
+                                              state.row_potential[row_idx] -
+                                              state.column_potential[_column_idx];
 
                 if (reduced_cost < min_slack[_column_idx]) {
                     min_slack[_column_idx] = reduced_cost;
@@ -100,8 +104,9 @@ namespace {
         return -1;
     }
 
+    template <typename scalar_t>
     void traverse(int64_t tgt_row_idx, int64_t column_idx, const std::vector<int64_t> &prev_rows,
-                  State &state) {
+                  State<scalar_t> &state) {
         for (std::size_t step = 0; step < prev_rows.size(); step++) {
             const int64_t row_idx = prev_rows[column_idx];
             const int64_t _column_idx = state.assigned_column[row_idx];
@@ -123,7 +128,8 @@ namespace audyn {
         TORCH_CHECK(cost.dim() == 3, "cost must be a 3-dimensional tensor");
         TORCH_CHECK(cost.size(1) == cost.size(2), "cost must contain square matrices");
         TORCH_CHECK(cost.device().is_cpu(), "cost must be on the CPU");
-        TORCH_CHECK(cost.scalar_type() == torch::kFloat32, "cost must have float32 dtype");
+        TORCH_CHECK(cost.scalar_type() == torch::kFloat32 || cost.scalar_type() == torch::kFloat64,
+                    "cost must have float32 or float64 dtype");
         TORCH_CHECK(cost.is_contiguous(), "cost must be contiguous");
 
         const int64_t batch_size = cost.size(0);
@@ -134,27 +140,30 @@ namespace audyn {
             return output;
         }
 
-        const float *cost_ptr = cost.data_ptr<float>();
-        int64_t *output_ptr = output.data_ptr<int64_t>();
-        const int64_t num_threads = torch::get_num_threads();
-        const int64_t grain_size = (batch_size - 1) / num_threads + 1;
+        AT_DISPATCH_FLOATING_TYPES(cost.scalar_type(), "hungarian", [&] {
+            const scalar_t *cost_ptr = cost.data_ptr<scalar_t>();
+            int64_t *output_ptr = output.data_ptr<int64_t>();
+            const int64_t num_threads = torch::get_num_threads();
+            const int64_t grain_size = (batch_size - 1) / num_threads + 1;
 
-        torch::parallel_for(0, batch_size, grain_size, [&](int64_t start, int64_t end) {
-            for (int64_t batch_idx = start; batch_idx < end; batch_idx++) {
-                const float *_cost_ptr = cost_ptr + batch_idx * num_rows * num_rows;
-                auto state = initialize(_cost_ptr, num_rows);
-                std::vector<int64_t> prev_rows(num_rows);
+            torch::parallel_for(0, batch_size, grain_size, [&](int64_t start, int64_t end) {
+                for (int64_t batch_idx = start; batch_idx < end; batch_idx++) {
+                    const scalar_t *_cost_ptr = cost_ptr + batch_idx * num_rows * num_rows;
+                    auto state = initialize(_cost_ptr, num_rows);
+                    std::vector<int64_t> prev_rows(num_rows);
 
-                for (int64_t tgt_row_idx = 0; tgt_row_idx < num_rows; tgt_row_idx++) {
-                    const int64_t column_idx =
-                        search(_cost_ptr, num_rows, tgt_row_idx, state, prev_rows);
-                    traverse(tgt_row_idx, column_idx, prev_rows, state);
+                    for (int64_t tgt_row_idx = 0; tgt_row_idx < num_rows; tgt_row_idx++) {
+                        const int64_t column_idx =
+                            search(_cost_ptr, num_rows, tgt_row_idx, state, prev_rows);
+                        traverse(tgt_row_idx, column_idx, prev_rows, state);
+                    }
+
+                    for (int64_t row_idx = 0; row_idx < num_rows; row_idx++) {
+                        output_ptr[batch_idx * num_rows + row_idx] =
+                            state.assigned_column[row_idx];
+                    }
                 }
-
-                for (int64_t row_idx = 0; row_idx < num_rows; row_idx++) {
-                    output_ptr[batch_idx * num_rows + row_idx] = state.assigned_column[row_idx];
-                }
-            }
+            });
         });
 
         return output;

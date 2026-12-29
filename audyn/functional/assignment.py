@@ -17,7 +17,8 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
 
     Args:
         cost (torch.Tensor): Cost matrix of shape (num_rows, num_rows) or cost matrices
-            of shape (batch_size, num_rows, num_rows). The dtype must be ``torch.float32``.
+            of shape (batch_size, num_rows, num_rows). Supported dtypes are ``torch.float16``,
+            ``torch.bfloat16``, ``torch.float32``, and ``torch.float64``.
 
     Returns:
         torch.LongTensor: Column index for each row of shape (num_rows,) or
@@ -25,7 +26,8 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
 
     .. note::
 
-        Assignment is always computed on CPU.
+        Assignment is always computed on CPU. Float16 and bfloat16 inputs are
+        converted to float32 for computation.
 
     """
     if cost.dim() not in [2, 3]:
@@ -34,12 +36,16 @@ def optimal_assignment(cost: torch.Tensor) -> torch.LongTensor:
     if cost.size(-2) != cost.size(-1):
         raise ValueError("cost must contain square matrices.")
 
-    if cost.dtype != torch.float32:
-        raise ValueError("cost must have float32 dtype.")
+    if cost.dtype not in [torch.float16, torch.bfloat16, torch.float32, torch.float64]:
+        raise ValueError("cost must have float16, bfloat16, float32, or float64 dtype.")
 
     is_batched = cost.dim() == 3
     device = cost.device
-    cost = cost.cpu()
+
+    if cost.dtype in [torch.float16, torch.bfloat16]:
+        cost = cost.to(device="cpu", dtype=torch.float32)
+    else:
+        cost = cost.cpu()
 
     if not is_batched:
         cost = cost.unsqueeze(dim=0)

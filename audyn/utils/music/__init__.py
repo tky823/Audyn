@@ -198,12 +198,27 @@ def compute_bipartite_match_precision_recall_fscore(
             - torch.Tensor: Recall scores of shape (batch_size,)
             - torch.Tensor: F-scores of shape (batch_size,)
 
-    """
-    batch_size = input.size(0)
+    Supported input and target dtypes are float16, bfloat16, float32, and float64.
+    Both tensors must have the same dtype. Computation is performed on CPU;
+    float16 and bfloat16 are converted to float32. Scores use the computation
+    dtype and are returned on the input device.
 
+    """
+    if input.dtype not in [torch.float16, torch.bfloat16, torch.float32, torch.float64]:
+        raise ValueError("input must have float16, bfloat16, float32, or float64 dtype.")
+
+    if target.dtype != input.dtype:
+        raise ValueError("input and target must have the same dtype.")
+
+    batch_size = input.size(0)
     src_device = input.device
-    input = input.cpu()
-    target = target.cpu()
+
+    if input.dtype in [torch.float16, torch.bfloat16]:
+        input = input.to(device="cpu", dtype=torch.float32)
+        target = target.to(device="cpu", dtype=torch.float32)
+    else:
+        input = input.cpu()
+        target = target.cpu()
 
     if input_lengths is None:
         input_lengths = torch.full(

@@ -20,6 +20,8 @@ def search_monotonic_alignment_by_viterbi(
 
     Args:
         probs (torch.Tensor): Soft alignment matrix of shape (batch_size, tgt_length, src_length).
+            Supported dtypes are ``torch.float16``, ``torch.bfloat16``,
+            ``torch.float32``, and ``torch.float64``.
         padding_mask (torch.Tensor): Padding mask to ignore padding grids.
             The shape is (batch_size, tgt_length, src_length).
         take_log (bool): If ``True``, log of ``probs`` is treated as log probability.
@@ -30,11 +32,19 @@ def search_monotonic_alignment_by_viterbi(
 
     .. note::
 
-        Monotonic alignment search is always computed on CPU.
+        Monotonic alignment search is always computed on CPU. Float16 and bfloat16
+        inputs are converted to float32 for computation.
 
     """
+    if probs.dtype not in [torch.float16, torch.bfloat16, torch.float32, torch.float64]:
+        raise ValueError("probs must have float16, bfloat16, float32, or float64 dtype.")
+
     src_device = probs.device
-    probs = probs.cpu()
+
+    if probs.dtype in [torch.float16, torch.bfloat16]:
+        probs = probs.to(device="cpu", dtype=torch.float32)
+    else:
+        probs = probs.cpu()
 
     if padding_mask is not None:
         padding_mask = padding_mask.cpu()
@@ -47,7 +57,8 @@ def search_monotonic_alignment_by_viterbi(
             # Set log(p(x)) as -inf.
             probs = probs.masked_fill(padding_mask, -float("inf"))
 
-        non_padding_mask = torch.logical_not(padding_mask).long()
+        non_padding_mask = torch.logical_not(padding_mask)
+        non_padding_mask = non_padding_mask.long()
 
         sum_non_padding_mask = torch.sum(non_padding_mask, dim=2)
         tgt_length = torch.count_nonzero(sum_non_padding_mask, dim=1)
