@@ -1,0 +1,122 @@
+import math
+from typing import Optional
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.nn.common_types import _size_1_t
+from torch.nn.modules.utils import _single
+
+from ..functional.selective_scan import selective_scan
+
+__all__ = [
+    "Mamba1",
+]
+
+
+class Mamba1(nn.Module):
+    def __init__(
+        self,
+        embed_dim: int,
+        hidden_size: Optional[int] = None,
+        kernel_size: _size_1_t = 4,
+        num_states: int = 16,
+        delta_rank: Optional[int] = None,
+        batch_first: bool = False,
+        mid_proj_bias: bool = False,
+        out_proj_bias: bool = False,
+    ) -> None:
+        super().__init__()
+
+        if hidden_size is None:
+            hidden_size = 2 * embed_dim
+
+        if delta_rank is None:
+            delta_rank = (embed_dim - 1) // 16 + 1
+
+        log_decay = torch.empty((hidden_size, num_states))
+        skip_weight = torch.empty((hidden_size,))
+        in_proj_weight = torch.empty((2 * hidden_size, embed_dim))
+
+        self.log_decay = nn.Parameter(log_decay)
+        self.skip_weight = nn.Parameter(skip_weight)
+
+        self.in_proj_weight = nn.Parameter(in_proj_weight)
+        self.conv1d = nn.Conv1d(
+            hidden_size, hidden_size, kernel_size=kernel_size, groups=hidden_size
+        )
+        self.mid_proj = nn.Linear(hidden_size, delta_rank + 2 * num_states, bias=mid_proj_bias)
+        self.delta_proj = nn.Linear(delta_rank, hidden_size)
+        self.out_proj = nn.Linear(hidden_size, embed_dim, bias=out_proj_bias)
+
+        self.embed_dim = embed_dim
+        self.hidden_size = hidden_size
+        self.kernel_size = _single(kernel_size)
+        self.num_states = num_states
+        self.delta_rank = delta_rank
+        self.batch_first = batch_first
+
+        self._reset_parameters()
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """Forward pass of Mamba1.
+
+        Args:
+            input (torch.Tensor): Input sequence of shape ``(length, batch_size, embed_dim)``.
+                If ``batch_first=True``, shape is ``(batch_size, length, embed_dim)``.
+
+        Returns:
+            torch.Tensor: Output sequence with the same shape as input.
+
+        """
+        hidden_size = self.hidden_size
+        (kernel_size,) = self.kernel_size
+        num_states = self.num_states
+        delta_rank = self.delta_rank
+        d = self.skip_weight
+
+        if self.batch_first:
+            x = input
+        else:
+            x = input.transpose(0, 1)
+
+        x = F.linear(x, self.in_proj_weight)
+        u, z = torch.split(x, [hidden_size, hidden_size], dim=-1)
+        u = u.transpose(1, 2)
+        u = F.pad(u, (kernel_size - 1, 0))
+        u = self.conv1d(u)
+        u = F.silu(u)
+        _u = self.mid_proj(u.transpose(1, 2))
+        delta, b, c = torch.split(_u, [delta_rank, num_states, num_states], dim=-1)
+        delta = self.delta_proj(delta)
+        delta = F.softplus(delta)
+        b = b.transpose(1, 2)
+        c = c.transpose(1, 2)
+        delta = delta.transpose(1, 2)
+        a = -torch.exp(self.log_decay)
+        y = selective_scan(u, delta, a, b, c, d)
+        y = y.transpose(1, 2)
+        y = y * F.silu(z)
+        x = self.out_proj(y)
+
+        if self.batch_first:
+            output = x
+        else:
+            output = x.transpose(0, 1)
+
+        return output
+
+    @torch.no_grad()
+    def _reset_parameters(self) -> None:
+        num_states = self.num_states
+        factory_kwargs = {
+            "device": self.log_decay.device,
+            "dtype": self.log_decay.dtype,
+        }
+
+        nn.init.kaiming_uniform_(self.in_proj_weight, a=math.sqrt(5))
+
+        decay = torch.arange(1, num_states + 1, **factory_kwargs)
+        log_decay = torch.log(decay)
+        self.log_decay.copy_(log_decay)
+        nn.init.ones_(self.skip_weight)
