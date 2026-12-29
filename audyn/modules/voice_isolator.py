@@ -11,9 +11,9 @@ from .mamba import Mamba1
 class DPBiMamba1Block(nn.Module):
     """Dual-path bidirectional Mamba1 along time, then frequency bands.
 
-    Input and output use ``(batch_size, embed_dim, num_bands, num_frames)``.
-    The temporal block scans the last axis independently for each band; the
-    band block scans the band axis independently for each frame. Each path
+    Input and output use ``(batch_size, embed_dim, n_bands, n_frames)``.
+    Internally, frames map to ``inter_length`` and bands map to ``chunk_size``.
+    The temporal block scans frames; the band block scans bands. Each path
     adds an outer residual around its bidirectional Mamba1 block.
     """
 
@@ -53,15 +53,17 @@ class DPBiMamba1Block(nn.Module):
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, embed_dim, num_bands, num_frames).
+                (batch_size, embed_dim, n_bands, n_frames).
 
         Returns:
             torch.Tensor: Output feature of shape
-                (batch_size, embed_dim, num_bands, num_frames).
+                (batch_size, embed_dim, n_bands, n_frames).
 
         """
-        x = self.temporal_block(input)
-        output = self.band_block(x)
+        x = input.transpose(-2, -1)
+        x = self.temporal_block(x)
+        x = self.band_block(x)
+        output = x.transpose(-2, -1)
 
         return output
 
@@ -182,12 +184,12 @@ class BiMamba1(nn.Module):
         return output
 
 
-class InterChunkBiMamba1(BiMamba1):
-    """Bidirectional Mamba1 along time within each frequency band.
+class IntraChunkBiMamba1(BiMamba1):
+    """Bidirectional Mamba1 along the intra-chunk axis.
 
-    Input and output have shape ``(batch_size, embed_dim, num_bands, num_frames)``.
-    Each band is processed independently along ``num_frames``, with batch size
-    ``batch_size * num_bands``. The internal BiMamba1 uses ``batch_first=True``.
+    Input and output have shape ``(batch_size, embed_dim, inter_length, chunk_size)``.
+    Each chunk is processed independently along ``chunk_size``, with batch size
+    ``batch_size * inter_length``. The internal BiMamba1 uses ``batch_first=True``.
 
     The Mamba1 middle and output projections use no bias.
 
@@ -233,35 +235,35 @@ class InterChunkBiMamba1(BiMamba1):
         )
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
-        """Forward pass of temporal dual-path biMamba-1 block.
+        """Forward pass of intra-chunk dual-path biMamba-1 block.
         The Mamba1 middle and output projections use no bias.
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, embed_dim, num_bands, num_frames).
+                (batch_size, embed_dim, inter_length, chunk_size).
 
-            Returns:
-                torch.Tensor: Output feature of shape
-                (batch_size, embed_dim, num_bands, num_frames).
+        Returns:
+            torch.Tensor: Output feature of shape
+                (batch_size, embed_dim, inter_length, chunk_size).
 
         """
-        batch_size, embed_dim, num_bands, num_frames = input.size()
+        batch_size, embed_dim, inter_length, chunk_size = input.size()
 
         x = input.permute(0, 2, 3, 1)
-        x = x.reshape(batch_size * num_bands, num_frames, embed_dim)
+        x = x.reshape(batch_size * inter_length, chunk_size, embed_dim)
         x = super().forward(x)
-        x = x.reshape(batch_size, num_bands, num_frames, embed_dim)
+        x = x.reshape(batch_size, inter_length, chunk_size, embed_dim)
         output = x.permute(0, 3, 1, 2) + input
 
         return output
 
 
-class IntraChunkBiMamba1(BiMamba1):
-    """Bidirectional Mamba1 across frequency bands within each frame.
+class InterChunkBiMamba1(BiMamba1):
+    """Bidirectional Mamba1 along the inter-chunk axis.
 
-    Input and output have shape ``(batch_size, embed_dim, num_bands, num_frames)``.
-    Each frame is processed independently along ``num_bands``, with batch size
-    ``batch_size * num_frames``. The internal BiMamba1 uses ``batch_first=True``.
+    Input and output have shape ``(batch_size, embed_dim, inter_length, chunk_size)``.
+    Each position within a chunk is processed along ``inter_length``, with batch size
+    ``batch_size * chunk_size``. The internal BiMamba1 uses ``batch_first=True``.
 
     The Mamba1 middle and output projections use no bias.
 
@@ -307,24 +309,24 @@ class IntraChunkBiMamba1(BiMamba1):
         )
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
-        """Forward pass of frequency-band dual-path biMamba-1 block.
+        """Forward pass of inter-chunk dual-path biMamba-1 block.
         The Mamba1 middle and output projections use no bias.
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, embed_dim, num_bands, num_frames).
+                (batch_size, embed_dim, inter_length, chunk_size).
 
-            Returns:
-                torch.Tensor: Output feature of shape
-                (batch_size, embed_dim, num_bands, num_frames).
+        Returns:
+            torch.Tensor: Output feature of shape
+                (batch_size, embed_dim, inter_length, chunk_size).
 
         """
-        batch_size, embed_dim, num_bands, num_frames = input.size()
+        batch_size, embed_dim, inter_length, chunk_size = input.size()
 
         x = input.permute(0, 3, 2, 1)
-        x = x.reshape(batch_size * num_frames, num_bands, embed_dim)
+        x = x.reshape(batch_size * chunk_size, inter_length, embed_dim)
         x = super().forward(x)
-        x = x.reshape(batch_size, num_frames, num_bands, embed_dim)
+        x = x.reshape(batch_size, chunk_size, inter_length, embed_dim)
         output = x.permute(0, 3, 2, 1) + input
 
         return output
