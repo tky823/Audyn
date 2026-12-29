@@ -40,7 +40,9 @@ def selective_scan(
     if any(x.device != input.device for x in tensors):
         raise ValueError("all inputs must be on the same device")
 
-    if input.dtype not in (torch.float32, torch.float64) or any(x.dtype != input.dtype for x in tensors):
+    if input.dtype not in (torch.float32, torch.float64) or any(
+        x.dtype != input.dtype for x in tensors
+    ):
         raise ValueError("all inputs must have the same float32 or float64 dtype")
 
     if (input.dim(), delta.dim(), a.dim(), b.dim(), c.dim(), d.dim()) != (3, 3, 2, 3, 3, 1):
@@ -64,13 +66,13 @@ def selective_scan(
     ):
         raise ValueError("incompatible selective scan shapes")
 
-    if input.is_cuda and _extension() is not None:
+    if input.is_cuda and _extension() is not None:  # pragma: no cover
         return _SelectiveScan.apply(*(x.contiguous() for x in tensors))
 
     return _selective_scan(input, delta, a, b, c, d)
 
 
-class _SelectiveScan(torch.autograd.Function):
+class _SelectiveScan(torch.autograd.Function):  # pragma: no cover
     @staticmethod
     def forward(
         ctx,
@@ -117,7 +119,7 @@ class _SelectiveScan(torch.autograd.Function):
         )
 
 
-def _extension() -> ModuleType | None:
+def _extension() -> ModuleType | None:  # pragma: no cover
     try:
         from audyn._C import selective_scan
     except ImportError:
