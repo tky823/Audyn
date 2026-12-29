@@ -57,8 +57,8 @@ def test_reverse_scan_equivalence() -> None:
     backward = Mamba1(4, num_states=2, batch_first=True, reverse=True)
     backward.load_state_dict(forward.state_dict())
     input = torch.randn(2, 5, 4)
-    expected = forward(input.flip(dim=1))
-    expected = expected.flip(dim=1)
+    expected = forward(input.flip(dims=(1,)))
+    expected = expected.flip(dims=(1,))
 
     torch.testing.assert_close(backward(input), expected)
 
