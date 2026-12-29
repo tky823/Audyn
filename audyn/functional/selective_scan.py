@@ -45,8 +45,8 @@ def selective_scan(
 
     if (u.dim(), a.dim(), b.dim(), c.dim(), d.dim(), delta.dim()) != (3, 2, 3, 3, 1, 3):
         raise ValueError(
-            "expected u,delta=(batch,feature,time), a=(feature,state), "
-            "b,c=(batch,state,time), d=(feature,)"
+            "expected u,delta=(batch_size,num_features,time), a=(num_features,num_states), "
+            "b,c=(batch_size,num_states,timesteps), d=(num_features,)"
         )
 
     batch_size, num_features, timesteps = u.size()
@@ -134,17 +134,36 @@ def _selective_scan(
     d: torch.Tensor,
     delta: torch.Tensor,
 ) -> torch.Tensor:
+    """Compute a selective recurrence with zero initial state using Python.
+
+    Args:
+        u (torch.Tensor): Input of shape ``(batch_size, num_features, timesteps)``.
+        a (torch.Tensor): State coefficient of shape ``(num_features, num_states)``.
+        b (torch.Tensor): Input coefficient of shape ``(batch_size, num_states, timesteps)``.
+        c (torch.Tensor): Output coefficient of shape ``(batch_size, num_states, timesteps)``.
+        d (torch.Tensor): Skip coefficient of shape ``(num_features,)``.
+        delta (torch.Tensor): Transformed step size of shape
+            ``(batch_size, num_features, timesteps)``.
+
+    Returns:
+        torch.Tensor: Output of shape ``(batch_size, num_features, timesteps)``.
+
+    """
     factory_kwargs = {
         "device": u.device,
         "dtype": u.dtype,
     }
-    hidden_state = torch.zeros((u.size(0), u.size(1), a.size(1)), **factory_kwargs)
+
+    batch_size, num_features, timesteps = u.size()
+    num_states = a.size(1)
+
+    hidden_state = torch.zeros((batch_size, num_features, num_states), **factory_kwargs)
     output = []
 
-    for timestep in range(u.size(-1)):
+    for timestep in range(timesteps):
         step = delta[:, :, timestep]
         _u = u[:, :, timestep]
-        _a = torch.exp(step.unsqueeze(-1) * a)
+        _a = torch.exp(step.unsqueeze(dim=-1) * a)
         _b = b[:, :, timestep]
         _c = c[:, :, timestep]
         _drive = d * _u
