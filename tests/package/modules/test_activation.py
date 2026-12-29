@@ -1116,7 +1116,7 @@ def test_sliding_window_attn(
 
 
 @pytest.mark.skipif(
-    not hasattr(torch.nn.functional, "scaled_dot_product_attention"),
+    not hasattr(F, "scaled_dot_product_attention"),
     reason="torch >= 2.0 is required.",
 )
 @pytest.mark.parametrize("batch_first", [True, False])
