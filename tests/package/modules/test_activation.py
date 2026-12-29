@@ -6,6 +6,7 @@ import torch.nn as nn
 from audyn_test import allclose
 
 from audyn.modules.activation import (
+    ExclusiveMultiheadAttention,
     ExtrapolatablePositionalMultiheadAttention,
     PartialRotaryPositionalMultiheadAttention,
     RelativePositionalMultiheadAttention,
@@ -14,6 +15,80 @@ from audyn.modules.activation import (
     TrainableAbsolutePositionalMultiheadAttention,
     TransformerXLRelativePositionalMultiheadAttention,
 )
+
+
+@pytest.mark.skipif(
+    not hasattr(torch.nn.functional, "scaled_dot_product_attention"),
+    reason="torch >= 2.0 is required.",
+)
+@pytest.mark.parametrize("batch_first", [True, False])
+@pytest.mark.parametrize("need_weights", [True, False])
+@pytest.mark.parametrize("use_masks", [True, False])
+def test_exclusive_attention_causal(batch_first, need_weights, use_masks):
+    torch.manual_seed(0)
+
+    module = ExclusiveMultiheadAttention(8, 2, batch_first=batch_first)
+    shape = (2, 4, 8) if batch_first else (4, 2, 8)
+    query, key, value = (torch.randn(shape) for _ in range(3))
+    causal_mask = torch.ones(4, 4, dtype=torch.bool).triu(1)
+    attn_mask = None
+    padding_mask = None
+    reference_mask = causal_mask
+
+    module.eval()
+
+    if use_masks:
+        attn_mask = torch.zeros(4, 4, dtype=torch.bool)
+        attn_mask[-1, 1] = True
+        reference_mask = causal_mask | attn_mask
+        padding_mask = torch.zeros(2, 4, dtype=torch.bool)
+        padding_mask[0, -1] = True
+
+    expected, expected_weights = module(
+        query,
+        key,
+        value,
+        attn_mask=reference_mask,
+        key_padding_mask=padding_mask,
+        need_weights=True,
+        average_attn_weights=False,
+    )
+    actual, weights = module(
+        query,
+        key,
+        value,
+        attn_mask=attn_mask,
+        key_padding_mask=padding_mask,
+        need_weights=need_weights,
+        average_attn_weights=False,
+        is_causal=True,
+    )
+
+    allclose(actual, expected, atol=1e-6)
+
+    if need_weights:
+        allclose(weights, expected_weights, atol=1e-6)
+        assert torch.count_nonzero(weights.masked_select(causal_mask)) == 0
+    else:
+        assert weights is None
+
+    # Changing future keys and values must not affect earlier outputs.
+    future_key, future_value = key.clone(), value.clone()
+
+    if batch_first:
+        future_key[:, -1] += 10
+        future_value[:, -1] += 10
+    else:
+        future_key[-1] += 10
+        future_value[-1] += 10
+
+    changed, _ = module(query, future_key, future_value, need_weights=need_weights, is_causal=True)
+    original, _ = module(query, key, value, need_weights=need_weights, is_causal=True)
+
+    if batch_first:
+        allclose(changed[:, :-1], original[:, :-1], atol=1e-6)
+    else:
+        allclose(changed[:-1], original[:-1], atol=1e-6)
 
 
 @pytest.mark.parametrize("bias", [True, False])
