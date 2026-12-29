@@ -43,7 +43,7 @@ def scaled_dot_product_attention(
         **kwargs: Additional keyword arguments:
 
             - is_causal (bool, optional): If ``True``, applies a causal mask. Supported by
-                torch>=2.0.
+                torch>=2.0. Combined with any attention and key padding masks.
             - scale (float, optional): Scaling factor for attention scores. Supported by
                 torch>=2.1.
 
@@ -107,6 +107,21 @@ def scaled_dot_product_attention(
                 assert attn_mask.dim() == 2
 
             attn_mask = attn_mask + key_padding_mask
+
+    if kwargs.get("is_causal", False) and (not use_sdpa or attn_mask is not None):
+        causal_mask = torch.ones(
+            (query.size(-2), key_length), dtype=torch.bool, device=query.device
+        )
+        causal_mask = causal_mask.triu(diagonal=1)
+        causal_offset = torch.zeros_like(causal_mask, dtype=query.dtype)
+        causal_offset = causal_offset.masked_fill(causal_mask, float("-inf"))
+
+        if attn_mask is None:
+            attn_mask = causal_offset
+        else:
+            attn_mask = attn_mask + causal_offset
+
+        kwargs.pop("is_causal")
 
     if use_sdpa:
         output = F.scaled_dot_product_attention(

@@ -24,6 +24,7 @@ __all__ = [
     "ExtrapolatablePositionalMultiheadAttention",
     "PartialRotaryPositionalMultiheadAttention",
     "SlidingWindowMultiheadAttention",
+    "ExclusiveMultiheadAttention",
 ]
 
 IS_TORCH_LT_2_0 = version.parse(torch.__version__) < version.parse("2.0")
@@ -1656,5 +1657,189 @@ class SlidingWindowMultiheadAttention(_MultiheadAttention):
             output = x.permute(1, 0, 2).contiguous()
         else:
             output = x
+
+        return output, attn_weights
+
+
+class ExclusiveMultiheadAttention(_MultiheadAttention):
+    """Multihead attention excluding the corresponding value direction.
+
+    Query, key, and value must have the same sequence length. Each query position
+    must correspond to the value at the same position, including for cross-attention.
+    For each head, the component along the projected value at position i is removed
+    from the attention output at position i before the output projection.
+    """
+
+    def __init__(
+        self,
+        embed_dim: int,
+        num_heads: int,
+        dropout: float = 0,
+        bias: bool = True,
+        add_bias_kv: bool = False,
+        add_zero_attn: bool = False,
+        kdim: Optional[int] = None,
+        vdim: Optional[int] = None,
+        batch_first: bool = False,
+        device: Optional[torch.device] = None,
+        dtype: Optional[torch.dtype] = None,
+    ) -> None:
+        super().__init__(
+            embed_dim,
+            num_heads,
+            dropout=dropout,
+            bias=bias,
+            add_bias_kv=add_bias_kv,
+            add_zero_attn=add_zero_attn,
+            kdim=kdim,
+            vdim=vdim,
+            batch_first=batch_first,
+            device=device,
+            dtype=dtype,
+        )
+
+        if add_bias_kv:
+            raise NotImplementedError("add_bias_kv is not supported.")
+
+        if add_zero_attn:
+            raise NotImplementedError("add_zero_attn is not supported.")
+
+    def forward(
+        self,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        value: torch.Tensor,
+        key_padding_mask: Optional[torch.Tensor] = None,
+        need_weights: bool = True,
+        attn_mask: Optional[torch.Tensor] = None,
+        average_attn_weights: bool = True,
+        **kwargs,
+    ) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+        """Forward pass of ExclusiveMultiheadAttention.
+
+        Query, key, and value must have equal sequence lengths, with query and value
+        positions aligned as described in the class documentation.
+        Passing ``is_causal=True`` prevents attention to future positions and is
+        combined with any attention and key padding masks (torch>=2.0).
+
+        Args:
+            query (torch.Tensor): Sequence of shape (batch_size, query_length, embed_dim)
+                if ``batch_first=True``, otherwise (query_length, batch_size, embed_dim).
+            key (torch.Tensor): Sequence of shape (batch_size, key_length, embed_dim)
+                if ``batch_first=True``, otherwise (key_length, batch_size, embed_dim).
+            value (torch.Tensor): Sequence of shape (batch_size, key_length, vdim)
+                if ``batch_first=True``, otherwise (key_length, batch_size, vdim).
+                Defaults to ``vdim=embed_dim``.
+            key_padding_mask (torch.BoolTensor, optional): Padding mask of shape
+                (batch_size, key_length).
+            attn_mask (torch.BoolTensor, optional): Attention padding mask of
+                shape (query_length, key_length) or
+                (batch_size * num_heads, query_length, key_length).
+
+        Returns:
+            tuple: Tuple of tensors containing
+
+                - torch.Tensor: Sequence of same shape as input.
+                - torch.Tensor: Attention weights of shape
+                    (batch_size, num_heads, query_length, key_length) if
+                    ``average_attn_weights=True``, otherwise
+                    (batch_size, query_length, key_length).
+
+        Raises:
+            ValueError: If query, key, and value have different sequence lengths.
+
+        """
+        self.validate_kwargs(kwargs)
+
+        embed_dim = self.embed_dim
+        dropout = self.dropout
+        batch_first = self.batch_first
+        num_heads = self.num_heads
+        in_proj_weight = self.in_proj_weight
+        in_proj_bias = self.in_proj_bias
+
+        head_dim = embed_dim // num_heads
+
+        if batch_first:
+            if key is value:
+                if query is key:
+                    query = key = value = query.transpose(1, 0)
+                else:
+                    query = query.transpose(1, 0)
+                    key = key.transpose(1, 0)
+                    value = key
+            else:
+                query = query.transpose(1, 0)
+                key = key.transpose(1, 0)
+                value = value.transpose(1, 0)
+
+        query_length, batch_size, _ = query.size()
+        key_length, _, _ = key.size()
+
+        if query_length != key_length or value.size(0) != key_length:
+            raise ValueError(
+                "Query, key, and value must have the same sequence length, "
+                "with corresponding query and value positions, but got "
+                f"{query_length}, {key_length}, and {value.size(0)}."
+            )
+
+        if self._qkv_same_embed_dim:
+            q_proj_weight, k_proj_weight, v_proj_weight = torch.split(
+                in_proj_weight, [embed_dim] * 3, dim=-2
+            )
+        else:
+            q_proj_weight = self.q_proj_weight
+            k_proj_weight = self.k_proj_weight
+            v_proj_weight = self.v_proj_weight
+
+        if self.in_proj_bias is None:
+            q_proj_bias, k_proj_bias, v_proj_bias = None, None, None
+        else:
+            q_proj_bias, k_proj_bias, v_proj_bias = torch.split(
+                in_proj_bias, [embed_dim] * 3, dim=0
+            )
+
+        q = F.linear(query, q_proj_weight, bias=q_proj_bias)
+        k = F.linear(key, k_proj_weight, bias=k_proj_bias)
+        v = F.linear(value, v_proj_weight, bias=v_proj_bias)
+
+        q = q.view(query_length, batch_size, num_heads, head_dim)
+        k = k.view(key_length, batch_size, num_heads, head_dim)
+        v = v.view(key_length, batch_size, num_heads, head_dim)
+
+        q = q.permute(1, 2, 0, 3)
+        k = k.permute(1, 2, 0, 3)
+        v = v.permute(1, 2, 0, 3)
+
+        dropout_p = dropout if self.training else 0
+
+        qkv, attn_weights = scaled_dot_product_attention(
+            q,
+            k,
+            v,
+            key_padding_mask=key_padding_mask,
+            attn_mask=attn_mask,
+            dropout_p=dropout_p,
+            need_weights=need_weights,
+            **kwargs,
+        )
+        _v = F.normalize(v, dim=-1)
+        scale = torch.sum(qkv * _v, dim=-1, keepdim=True)
+        qkv = qkv - scale * _v
+
+        if batch_first:
+            qkv = qkv.permute(0, 2, 1, 3).contiguous()
+            qkv = qkv.view(batch_size, query_length, embed_dim)
+        else:
+            qkv = qkv.permute(2, 0, 1, 3).contiguous()
+            qkv = qkv.view(query_length, batch_size, embed_dim)
+
+        output = self.out_proj(qkv)
+
+        if average_attn_weights and need_weights:
+            attn_weights = attn_weights.mean(dim=1)
+
+        if not need_weights:
+            attn_weights = None
 
         return output, attn_weights
