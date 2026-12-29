@@ -134,6 +134,9 @@ class Mamba1(nn.Module):
 
         return output
 
+    def extra_repr(self) -> str:
+        return f"reverse={self.reverse}"
+
     @torch.no_grad()
     def _reset_parameters(self) -> None:
         num_states = self.num_states
