@@ -1,5 +1,6 @@
 import os
 import shutil
+import sys
 import tempfile
 import uuid
 from argparse import ArgumentParser, Namespace
@@ -23,6 +24,14 @@ def overwrite_pyproject_toml(path: str, torch_version: str) -> None:
 
     is_torch_lt_2_2 = version.parse(torch_version) < version.parse("2.2")
     is_torch_lt_2_3 = version.parse(torch_version) < version.parse("2.3")
+    is_torch_lt_2_6 = version.parse(torch_version) < version.parse("2.6")
+
+    unspecified_setuptools = '"setuptools",'
+
+    if is_torch_lt_2_2 or (sys.platform == "win32" and is_torch_lt_2_6):
+        specified_setuptools = '"setuptools<82",'
+    else:
+        specified_setuptools = unspecified_setuptools
 
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_path = os.path.join(temp_dir, str(uuid.uuid4()))
@@ -33,9 +42,8 @@ def overwrite_pyproject_toml(path: str, torch_version: str) -> None:
                     line = line.replace(unspecified_torch, specified_torch)
                 elif unspecified_torchaudio in line:
                     line = line.replace(unspecified_torchaudio, specified_torchaudio)
-                elif '"setuptools",' in line and is_torch_lt_2_2:
-                    # PyTorch < 2.2 imports pkg_resources.packaging, removed in setuptools 70.
-                    line = line.replace('"setuptools",', '"setuptools<70",')
+                elif unspecified_setuptools in line:
+                    line = line.replace(unspecified_setuptools, specified_setuptools)
                 elif '"numpy",' in line and is_torch_lt_2_3:
                     line = line.replace('"numpy",', '"numpy<2.0",')
 
