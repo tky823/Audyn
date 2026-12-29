@@ -3,16 +3,25 @@
 
 #include <torch/extension.h>
 
-namespace audyn
-{
-    at::Tensor search_monotonic_alignment_by_viterbi(const at::Tensor &probs, const at::Tensor &tgt_lengths, const at::Tensor &src_lengths, const bool take_log);
+#include <vector>
+
+namespace audyn {
+    at::Tensor search_monotonic_alignment_by_viterbi(const at::Tensor &probs,
+                                                     const at::Tensor &tgt_lengths,
+                                                     const at::Tensor &src_lengths,
+                                                     const bool take_log);
     std::tuple<at::Tensor, at::Tensor, at::Tensor> compute_bipartite_match_precision_recall_fscore(
-        at::Tensor input,
-        at::Tensor target,
-        at::Tensor input_lengths,
-        at::Tensor target_lengths,
+        at::Tensor input, at::Tensor target, at::Tensor input_lengths, at::Tensor target_lengths,
         const float tolerance);
     at::Tensor hungarian(const at::Tensor &cost);
+    std::tuple<at::Tensor, at::Tensor> selective_scan_forward(
+        const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
+        const at::Tensor &c, const at::Tensor &d);
+    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+    selective_scan_backward(const at::Tensor &grad_output, const at::Tensor &input,
+                            const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
+                            const at::Tensor &c, const at::Tensor &d,
+                            const at::Tensor &last_states);
 }
 
-#endif // AUDYN_H
+#endif  // AUDYN_H

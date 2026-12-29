@@ -49,8 +49,9 @@ def test_expand_by_duration(feature_dim: int) -> None:
     assert torch.all(est == tgt)
 
 
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 @pytest.mark.parametrize("take_log", [True, False])
-def test_search_monotonic_alignment_by_viterbi(take_log: bool) -> None:
+def test_search_monotonic_alignment_by_viterbi(take_log: bool, dtype: torch.dtype) -> None:
     torch.manual_seed(0)
 
     batch_size = 4
@@ -74,8 +75,11 @@ def test_search_monotonic_alignment_by_viterbi(take_log: bool) -> None:
         probs = torch.log(probs)
 
     hard_alignments = search_monotonic_alignment_by_viterbi(
-        probs, padding_mask=padding_mask, take_log=take_log
+        probs.to(dtype), padding_mask=padding_mask, take_log=take_log
     )
+
+    assert hard_alignments.dtype == torch.long
+    assert hard_alignments.device == probs.device
 
     for hard_alignment, tgt_length, src_length in zip(hard_alignments, tgt_lengths, src_lengths):
         hard_alignment = F.pad(
@@ -83,3 +87,8 @@ def test_search_monotonic_alignment_by_viterbi(take_log: bool) -> None:
             (0, src_length.item() - max_src_length, 0, tgt_length.item() - max_tgt_length),
         )
         assert torch.all(hard_alignment.sum(dim=1) == 1)
+
+
+def test_monotonic_alignment_invalid_dtype() -> None:
+    with pytest.raises(ValueError, match="dtype"):
+        search_monotonic_alignment_by_viterbi(torch.ones(1, 2, 2, dtype=torch.int64))

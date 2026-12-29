@@ -26,6 +26,7 @@ jobs:
           uv venv --python 3.13
           source .venv/bin/activate
           uv pip install -e ".[dev]"
+          uv pip install clang-format==19.1.7
       - name: Run linters
         run: |
           source .venv/bin/activate
@@ -34,3 +35,4 @@ jobs:
         run: |
           source .venv/bin/activate
           ruff format --check audyn tests
+          git ls-files -z -- '*.cpp' '*.h' '*.cu' '*.cuh' | xargs -0 -r clang-format --dry-run --Werror

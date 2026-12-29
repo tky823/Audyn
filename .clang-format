@@ -1,0 +1,11 @@
+BasedOnStyle: Google
+UseTab: Never
+IndentWidth: 4
+TabWidth: 4
+BreakBeforeBraces: Attach
+AllowShortIfStatementsOnASingleLine: Never
+IndentCaseLabels: false
+ColumnLimit: 99
+NamespaceIndentation: All
+SortIncludes: false
+FixNamespaceComments: false

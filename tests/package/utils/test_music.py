@@ -1,5 +1,6 @@
 import math
 
+import pytest
 import torch
 
 from audyn.utils.music import (
@@ -53,7 +54,8 @@ def test_hz_to_midi() -> None:
     )
 
 
-def test_bipartite_match() -> None:
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+def test_bipartite_match(dtype: torch.dtype) -> None:
     input = torch.tensor(
         [
             [0.6, 1.1, 1.6, 2.8, 3.5],
@@ -70,10 +72,13 @@ def test_bipartite_match() -> None:
             [5.0, 6.0, 7.0, 0.0],
         ]
     )
+    input = input.to(dtype)
+    target = target.to(dtype)
+    output_dtype = torch.float64 if dtype == torch.float64 else torch.float32
     input_lengths = torch.tensor([5, 2, 3, 4])
     target_lengths = torch.tensor([4, 2, 3, 3])
-    expected_precision = torch.tensor([0.6, 1, 1, 0])
-    expected_recall = torch.tensor([0.75, 1, 1, 0])
+    expected_precision = torch.tensor([0.6, 1, 1, 0], dtype=output_dtype)
+    expected_recall = torch.tensor([0.75, 1, 1, 0], dtype=output_dtype)
     expected_f_score = (
         2
         * (expected_precision * expected_recall)
@@ -84,6 +89,7 @@ def test_bipartite_match() -> None:
         input, target, input_lengths=input_lengths, target_lengths=target_lengths
     )
 
+    assert precision.dtype == recall.dtype == f_score.dtype == output_dtype
     assert torch.allclose(precision, expected_precision)
     assert torch.allclose(recall, expected_recall)
     assert torch.allclose(f_score, expected_f_score)

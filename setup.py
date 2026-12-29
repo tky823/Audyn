@@ -8,8 +8,8 @@ import torch
 from packaging import version
 from setuptools import setup
 from setuptools.extension import Extension
+from torch.utils.cpp_extension import CUDA_HOME, CppExtension, CUDAExtension
 from torch.utils.cpp_extension import BuildExtension as _BuildExtension
-from torch.utils.cpp_extension import CppExtension
 
 IS_WINDOWS = sys.platform == "win32"
 IS_MACOS = sys.platform.startswith("darwin")
@@ -165,8 +165,22 @@ class BuildExtension(_BuildExtension):
         return super().build_extension(ext)
 
 
+extensions = []
+
+for extension in BuildExtension.cpp_extensions:
+    extension = CppExtension(**extension)
+    extensions.append(extension)
+
+if torch.version.cuda is not None and CUDA_HOME is not None:
+    extensions.append(
+        CUDAExtension(
+            name="audyn._C.selective_scan",
+            sources=["csrc/selective_scan.cpp", "csrc/selective_scan_kernel.cu"],
+        )
+    )
+
 # NOTE: Basic settings are written in pyproject.toml.
 setup(
-    ext_modules=[CppExtension(**extension) for extension in BuildExtension.cpp_extensions],
+    ext_modules=extensions,
     cmdclass={"build_ext": BuildExtension},
 )
