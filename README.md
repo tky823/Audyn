@@ -65,6 +65,19 @@ export OMP_NUM_THREADS=<SUITABLE/VALUE/FOR/ENVIRONMENT>
 pip install -e "."
 ```
 
+### CUDA extension
+
+When CUDA-enabled PyTorch and a CUDA toolkit are available, Audyn builds the CUDA extension for selective scan.
+Audyn leaves GPU architecture selection to PyTorch's `CUDAExtension`.
+Unless `TORCH_CUDA_ARCH_LIST` is set, PyTorch selects the architectures of the GPUs visible during the build, within the capabilities supported by the installed PyTorch, and includes PTX for the highest selected architecture.
+
+To build only for compute capability 12.0, set `TORCH_CUDA_ARCH_LIST` during installation:
+
+```shell
+# In Audyn/
+TORCH_CUDA_ARCH_LIST="12.0" pip install -e .
+```
+
 ### Backend of torchaudio
 
 For `torch>=2.9`, `torchcodec` is required as backend of `torchaudio`:
