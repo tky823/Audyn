@@ -15,6 +15,25 @@ __all__ = [
 
 
 class Mamba1(nn.Module):
+    """Mamba1 with an optional reverse scan direction.
+
+    Args:
+        embed_dim (int): Input and output feature size.
+        hidden_size (int, optional): Internal feature size. Defaults to twice ``embed_dim``.
+        kernel_size (int or tuple of int): Kernel size of the causal depthwise convolution.
+            Default: ``4``.
+        num_states (int): Number of states per internal feature. Default: ``16``.
+        delta_rank (int, optional): Rank of the step size projection. Defaults to
+            ``ceil(embed_dim / 16)``.
+        batch_first (bool): Whether inputs use ``(batch_size, length, embed_dim)``.
+            Default: ``False``.
+        reverse (bool): If ``True``, reverse the sequence before convolution and scanning,
+            then restore the original sequence order in the output. Default: ``False``.
+        mid_proj_bias (bool): Whether the middle projection has a bias. Default: ``False``.
+        out_proj_bias (bool): Whether the output projection has a bias. Default: ``False``.
+
+    """
+
     def __init__(
         self,
         embed_dim: int,
@@ -23,6 +42,7 @@ class Mamba1(nn.Module):
         num_states: int = 16,
         delta_rank: Optional[int] = None,
         batch_first: bool = False,
+        reverse: bool = False,
         mid_proj_bias: bool = False,
         out_proj_bias: bool = False,
     ) -> None:
@@ -55,6 +75,7 @@ class Mamba1(nn.Module):
         self.num_states = num_states
         self.delta_rank = delta_rank
         self.batch_first = batch_first
+        self.reverse = reverse
 
         self._reset_parameters()
 
@@ -66,7 +87,8 @@ class Mamba1(nn.Module):
                 If ``batch_first=True``, shape is ``(batch_size, length, embed_dim)``.
 
         Returns:
-            torch.Tensor: Output sequence with the same shape as input.
+            torch.Tensor: Output sequence with the same shape and sequence order as input,
+                including when ``reverse=True``.
 
         """
         hidden_size = self.hidden_size
@@ -79,6 +101,9 @@ class Mamba1(nn.Module):
             x = input
         else:
             x = input.transpose(0, 1)
+
+        if self.reverse:
+            x = torch.flip(x, dims=(-2,))
 
         x = F.linear(x, self.in_proj_weight)
         u, z = torch.split(x, [hidden_size, hidden_size], dim=-1)
@@ -98,6 +123,9 @@ class Mamba1(nn.Module):
         y = y.transpose(1, 2)
         y = y * F.silu(z)
         x = self.out_proj(y)
+
+        if self.reverse:
+            x = torch.flip(x, dims=(-2,))
 
         if self.batch_first:
             output = x

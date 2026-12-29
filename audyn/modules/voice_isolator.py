@@ -61,6 +61,7 @@ class BiMamba1(nn.Module):
             num_states=num_states,
             delta_rank=delta_rank,
             batch_first=batch_first,
+            reverse=False,
             mid_proj_bias=mid_proj_bias,
             out_proj_bias=out_proj_bias,
         )
@@ -71,6 +72,7 @@ class BiMamba1(nn.Module):
             num_states=num_states,
             delta_rank=delta_rank,
             batch_first=batch_first,
+            reverse=True,
             mid_proj_bias=mid_proj_bias,
             out_proj_bias=out_proj_bias,
         )
@@ -112,16 +114,7 @@ class BiMamba1(nn.Module):
 
         """
         x_forward = self.forward_mamba(input)
-
-        if self.batch_first:
-            dim = -2
-        else:
-            dim = -3
-
-        x_backward = torch.flip(input, dims=(dim,))
-        x_backward = self.backward_mamba(x_backward)
-        x_backward = torch.flip(x_backward, dims=(dim,))
-
+        x_backward = self.backward_mamba(input)
         x_forward = x_forward + input
         x_backward = x_backward + input
         x = torch.cat([x_forward, x_backward], dim=-1)
