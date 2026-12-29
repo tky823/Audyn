@@ -122,3 +122,101 @@ class BiMamba1(nn.Module):
         output = self.norm(x)
 
         return output
+
+
+class IntraChunkBiMamba1(BiMamba1):
+    def __init__(
+        self,
+        embed_dim: int,
+        hidden_size: Optional[int] = None,
+        kernel_size: _size_1_t = 4,
+        num_states: int = 16,
+        delta_rank: Optional[int] = None,
+        layer_norm_eps: float = 1e-5,
+        norm: Optional[Union[bool, str, nn.Module, Callable[[torch.Tensor], torch.Tensor]]] = True,
+        mid_proj_bias: bool = False,
+        out_proj_bias: bool = False,
+    ) -> None:
+        super().__init__(
+            embed_dim,
+            hidden_size=hidden_size,
+            kernel_size=kernel_size,
+            num_states=num_states,
+            delta_rank=delta_rank,
+            layer_norm_eps=layer_norm_eps,
+            batch_first=True,
+            norm=norm,
+            mid_proj_bias=mid_proj_bias,
+            out_proj_bias=out_proj_bias,
+        )
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """Forward pass of intra-chunk dual-path biMamba-1 block.
+
+        Args:
+            input (torch.Tensor): Input feature of shape
+                (batch_size, num_features, inter_length, chunk_size).
+
+        Returns:
+            torch.Tensor: Output feature of shape
+                (batch_size, num_features, inter_length, chunk_size).
+
+        """
+        batch_size, num_features, inter_length, chunk_size = input.size()
+
+        x = input.permute(0, 2, 3, 1)
+        x = x.reshape(batch_size * inter_length, chunk_size, num_features)
+        x = super().forward(x)
+        x = x.reshape(batch_size, inter_length, chunk_size, num_features)
+        output = x.permute(0, 3, 1, 2)
+
+        return output
+
+
+class InterChunkBiMamba1(BiMamba1):
+    def __init__(
+        self,
+        embed_dim: int,
+        hidden_size: Optional[int] = None,
+        kernel_size: _size_1_t = 4,
+        num_states: int = 16,
+        delta_rank: Optional[int] = None,
+        layer_norm_eps: float = 1e-5,
+        norm: Optional[Union[bool, str, nn.Module, Callable[[torch.Tensor], torch.Tensor]]] = True,
+        mid_proj_bias: bool = False,
+        out_proj_bias: bool = False,
+    ) -> None:
+        super().__init__(
+            embed_dim,
+            hidden_size=hidden_size,
+            kernel_size=kernel_size,
+            num_states=num_states,
+            delta_rank=delta_rank,
+            layer_norm_eps=layer_norm_eps,
+            batch_first=True,
+            norm=norm,
+            mid_proj_bias=mid_proj_bias,
+            out_proj_bias=out_proj_bias,
+        )
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """Forward pass of inter-chunk dual-path biMamba-1 block.
+
+        Args:
+            input (torch.Tensor): Input feature of shape
+                (batch_size, num_features, inter_length, chunk_size).
+
+        Returns:
+            torch.Tensor: Output feature of shape
+                (batch_size, num_features, inter_length, chunk_size).
+
+        """
+        batch_size, num_features, inter_length, chunk_size = input.size()
+
+        x = input.permute(0, 3, 2, 1)
+        x = x.reshape(batch_size * chunk_size, inter_length, num_features)
+        x = super().forward(x)
+        x = x.reshape(batch_size, chunk_size, inter_length, num_features)
+        output = x.permute(0, 3, 2, 1)
+
+        return output
