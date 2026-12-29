@@ -924,11 +924,11 @@ class BandSplitRNNBackbone(nn.Module):
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+                (batch_size, num_features, n_bins, n_frames).
 
         Returns:
             torch.Tensor: Output feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+                (batch_size, num_features, n_bins, n_frames).
 
         """
         output = self.backbone(input)
@@ -950,32 +950,41 @@ class BandSplitRNNBlock(nn.Module):
     ) -> None:
         super().__init__()
 
-        self.band_block = IntraRNN(num_features, hidden_channels, norm=norm, rnn=rnn, eps=eps)
         self.temporal_block = InterRNN(
             num_features, hidden_channels, norm=norm, is_causal=is_causal, rnn=rnn, eps=eps
         )
+        self.band_block = IntraRNN(num_features, hidden_channels, norm=norm, rnn=rnn, eps=eps)
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Forward pass of RNN block for Band-split RNN.
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, num_features, n_bands, n_frames).
+                (batch_size, num_features, n_bins, n_frames).
 
         Returns:
             torch.Tensor: Output feature of shape
-                (batch_size, num_features, n_bands, n_frames).
+                (batch_size, num_features, n_bins, n_frames).
 
         """
-        x = self.band_block(input)
-        output = self.temporal_block(x)
+        # Map n_frames to inter_length and n_bins to chunk_size.
+        x = input.transpose(-2, -1)
+        x = self.temporal_block(x)
+        x = self.band_block(x)
+        output = x.transpose(-2, -1)
 
         return output
 
 
 class IntraRNN(IntraChunkRNN):
-    """RNN for band modeling in Band-split RNN."""
+    """Intra-chunk RNN accepting ``(batch_size, num_features, inter_length, chunk_size)``.
+
+    The sequence axis is ``chunk_size``. In band-split blocks, this is the frequency axis.
+    """
 
 
 class InterRNN(InterChunkRNN):
-    """RNN for sequence modeling in Band-split RNN."""
+    """Inter-chunk RNN accepting ``(batch_size, num_features, inter_length, chunk_size)``.
+
+    The sequence axis is ``inter_length``. In band-split blocks, this is the time axis.
+    """

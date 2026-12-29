@@ -27,7 +27,7 @@ IS_TORCH_LT_2_1 = version.parse(torch.__version__) < version.parse("2.1")
 
 
 class BandSplitRoFormerBackbone(nn.Module):
-    """Backbone of BandSplitRoFormer."""
+    """Band-split backbone accepting ``(batch_size, num_features, n_bins, n_frames)``."""
 
     def __init__(
         self,
@@ -78,11 +78,11 @@ class BandSplitRoFormerBackbone(nn.Module):
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+                (batch_size, num_features, n_bins, n_frames).
 
         Returns:
             torch.Tensor: Output feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+                (batch_size, num_features, n_bins, n_frames).
 
         """
         output = self.backbone(input)
@@ -91,7 +91,10 @@ class BandSplitRoFormerBackbone(nn.Module):
 
 
 class BandSplitRoFormerBlock(nn.Module):
-    """RoFormer block for band and sequence modeling."""
+    """Model time, then frequency, for ``(batch_size, num_features, n_bins, n_frames)``.
+
+    Internally, ``n_frames`` maps to ``inter_length`` and ``n_bins`` to ``chunk_size``.
+    """
 
     def __init__(
         self,
@@ -113,20 +116,6 @@ class BandSplitRoFormerBlock(nn.Module):
     ) -> None:
         super().__init__()
 
-        self.band_block = IntraRoFormer(
-            num_features,
-            num_heads,
-            head_channels,
-            hidden_channels,
-            norm=norm,
-            dropout=dropout,
-            activation=activation,
-            eps=eps,
-            rope_base=rope_base,
-            share_heads=share_heads,
-            norm_first=norm_first,
-            bias=bias,
-        )
         self.temporal_block = InterRoFormer(
             num_features,
             num_heads,
@@ -142,21 +131,38 @@ class BandSplitRoFormerBlock(nn.Module):
             norm_first=norm_first,
             bias=bias,
         )
+        self.band_block = IntraRoFormer(
+            num_features,
+            num_heads,
+            head_channels,
+            hidden_channels,
+            norm=norm,
+            dropout=dropout,
+            activation=activation,
+            eps=eps,
+            rope_base=rope_base,
+            share_heads=share_heads,
+            norm_first=norm_first,
+            bias=bias,
+        )
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Forward pass of RoFormer block for BandSplitRoFormer.
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, num_features, n_bands, n_frames).
+                (batch_size, num_features, n_bins, n_frames).
 
         Returns:
             torch.Tensor: Output feature of shape
-                (batch_size, num_features, n_bands, n_frames).
+                (batch_size, num_features, n_bins, n_frames).
 
         """
-        x = self.band_block(input)
-        output = self.temporal_block(x)
+        # Map n_frames to inter_length and n_bins to chunk_size.
+        x = input.transpose(-2, -1)
+        x = self.temporal_block(x)
+        x = self.band_block(x)
+        output = x.transpose(-2, -1)
 
         return output
 
@@ -632,7 +638,9 @@ class RotaryPositionalMultiheadAttention(_RotaryPositionalMultiheadAttention):
 
 
 class AudioSeparatorCompatibleBandSplitRoFormerBackbone(BandSplitRoFormerBackbone):
-    """Backbone of BandSplitRoFormer compatible with audio-separator."""
+    """Audio-separator-compatible backbone accepting
+    ``(batch_size, num_features, n_bins, n_frames)``.
+    """
 
     def __init__(
         self,
@@ -678,7 +686,11 @@ class AudioSeparatorCompatibleBandSplitRoFormerBackbone(BandSplitRoFormerBackbon
 
 
 class AudioSeparatorCompatibleBandSplitRoFormerBlock(BandSplitRoFormerBlock):
-    """RoFormer block for band and sequence modeling compatible with audio-separator."""
+    """Audio-separator-compatible block accepting
+    ``(batch_size, num_features, n_bins, n_frames)``.
+
+    Time is processed before frequency, using the parent class's axis conversion.
+    """
 
     def __init__(
         self,
@@ -698,11 +710,12 @@ class AudioSeparatorCompatibleBandSplitRoFormerBlock(BandSplitRoFormerBlock):
     ) -> None:
         super(BandSplitRoFormerBlock, self).__init__()
 
-        self.band_block = AudioSeparatorCompatibleIntraRoFormer(
+        self.temporal_block = AudioSeparatorCompatibleInterRoFormer(
             num_features,
             num_heads,
             head_channels,
             hidden_channels,
+            is_causal=is_causal,
             norm=norm,
             dropout=dropout,
             activation=activation,
@@ -712,12 +725,11 @@ class AudioSeparatorCompatibleBandSplitRoFormerBlock(BandSplitRoFormerBlock):
             norm_first=norm_first,
             bias=bias,
         )
-        self.temporal_block = AudioSeparatorCompatibleInterRoFormer(
+        self.band_block = AudioSeparatorCompatibleIntraRoFormer(
             num_features,
             num_heads,
             head_channels,
             hidden_channels,
-            is_causal=is_causal,
             norm=norm,
             dropout=dropout,
             activation=activation,
@@ -1335,16 +1347,30 @@ class AudioSeparatorCompatibleRotaryPositionalMultiheadAttention(
 
 
 class IntraRoFormer(IntraChunkRoFormer):
-    """RoFormer for band modeling in Band-split RoFormer."""
+    """Intra-chunk RoFormer accepting ``(batch_size, num_features, inter_length, chunk_size)``.
+
+    The sequence axis is ``chunk_size``. In band-split blocks, this is the band axis.
+    """
 
 
 class InterRoFormer(InterChunkRoFormer):
-    """RoFormer for sequence modeling in Band-split RoFormer."""
+    """Inter-chunk RoFormer accepting ``(batch_size, num_features, inter_length, chunk_size)``.
+
+    The sequence axis is ``inter_length``. In band-split blocks, this is the time axis.
+    """
 
 
 class AudioSeparatorCompatibleIntraRoFormer(AudioSeparatorCompatibleIntraChunkRoFormer):
-    """RoFormer for band modeling in Band-split RoFormer compatible with audio-separator."""
+    """Intra-chunk RoFormer compatible with audio-separator.
+
+    Input and output use ``(batch_size, num_features, inter_length, chunk_size)``.
+    The sequence axis is ``chunk_size``.
+    """
 
 
 class AudioSeparatorCompatibleInterRoFormer(AudioSeparatorCompatibleInterChunkRoFormer):
-    """RoFormer for sequence modeling in Band-split RoFormer compatible with audio-separator."""
+    """Inter-chunk RoFormer compatible with audio-separator.
+
+    Input and output use ``(batch_size, num_features, inter_length, chunk_size)``.
+    The sequence axis is ``inter_length``.
+    """
