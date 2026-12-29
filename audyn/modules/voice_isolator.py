@@ -125,6 +125,32 @@ class BiMamba1(nn.Module):
 
 
 class IntraChunkBiMamba1(BiMamba1):
+    """Bidirectional Mamba1 along the intra-chunk axis.
+
+    Input and output have shape ``(batch_size, embed_dim, inter_length, chunk_size)``.
+    Each chunk is processed independently along ``chunk_size``, with batch size
+    ``batch_size * inter_length``. The internal BiMamba1 uses ``batch_first=True``.
+
+    The Mamba1 middle and output projections use no bias.
+
+    Args:
+        embed_dim (int): Input and output feature size.
+        hidden_size (int, optional): Internal Mamba1 feature size. Defaults to twice
+            ``embed_dim``.
+        kernel_size (int or tuple of int): Kernel size of the causal depthwise convolution.
+            Default: ``4``.
+        num_states (int): Number of states per internal feature. Default: ``16``.
+        delta_rank (int, optional): Rank of the step size projection. Defaults to
+            ``ceil(embed_dim / 16)``.
+        layer_norm_eps (float): Epsilon for the built-in normalization.
+            Ignored when ``norm`` is a custom callable. Default: ``1e-5``.
+        norm (bool, str, nn.Module or callable): ``True`` selects LayerNorm;
+            ``"rms"`` selects RMSNorm. A custom module or callable is deep-copied
+            and must preserve the input shape. ``False`` and ``None`` are not
+            supported. Default: ``True``.
+
+    """
+
     def __init__(
         self,
         embed_dim: int,
@@ -134,8 +160,6 @@ class IntraChunkBiMamba1(BiMamba1):
         delta_rank: Optional[int] = None,
         layer_norm_eps: float = 1e-5,
         norm: Optional[Union[bool, str, nn.Module, Callable[[torch.Tensor], torch.Tensor]]] = True,
-        mid_proj_bias: bool = False,
-        out_proj_bias: bool = False,
     ) -> None:
         super().__init__(
             embed_dim,
@@ -146,34 +170,62 @@ class IntraChunkBiMamba1(BiMamba1):
             layer_norm_eps=layer_norm_eps,
             batch_first=True,
             norm=norm,
-            mid_proj_bias=mid_proj_bias,
-            out_proj_bias=out_proj_bias,
+            mid_proj_bias=False,
+            out_proj_bias=False,
         )
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Forward pass of intra-chunk dual-path biMamba-1 block.
+        The Mamba1 middle and output projections use no bias.
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+                (batch_size, embed_dim, inter_length, chunk_size).
 
-        Returns:
-            torch.Tensor: Output feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+            Returns:
+                torch.Tensor: Output feature of shape
+                (batch_size, embed_dim, inter_length, chunk_size).
 
         """
-        batch_size, num_features, inter_length, chunk_size = input.size()
+        batch_size, embed_dim, inter_length, chunk_size = input.size()
 
         x = input.permute(0, 2, 3, 1)
-        x = x.reshape(batch_size * inter_length, chunk_size, num_features)
+        x = x.reshape(batch_size * inter_length, chunk_size, embed_dim)
         x = super().forward(x)
-        x = x.reshape(batch_size, inter_length, chunk_size, num_features)
+        x = x.reshape(batch_size, inter_length, chunk_size, embed_dim)
         output = x.permute(0, 3, 1, 2)
 
         return output
 
 
 class InterChunkBiMamba1(BiMamba1):
+    """Bidirectional Mamba1 along the inter-chunk axis.
+
+    Input and output have shape ``(batch_size, embed_dim, inter_length, chunk_size)``.
+    Each position within a chunk is processed independently along ``inter_length``,
+    with batch size ``batch_size * chunk_size``. The internal BiMamba1 uses
+    ``batch_first=True``.
+
+    The Mamba1 middle and output projections use no bias.
+
+    Args:
+        embed_dim (int): Input and output feature size.
+        hidden_size (int, optional): Internal Mamba1 feature size. Defaults to twice
+            ``embed_dim``.
+        kernel_size (int or tuple of int): Kernel size of the causal depthwise convolution.
+            Default: ``4``.
+        num_states (int): Number of states per internal feature. Default: ``16``.
+        delta_rank (int, optional): Rank of the step size projection. Defaults to
+            ``ceil(embed_dim / 16)``.
+        layer_norm_eps (float): Epsilon for the built-in normalization.
+            Ignored when ``norm`` is a custom callable. Default: ``1e-5``.
+        norm (bool, str, nn.Module or callable): ``True`` selects LayerNorm;
+            ``"rms"`` selects RMSNorm. A custom module or callable is deep-copied
+            and must preserve the input shape. ``False`` and ``None`` are not
+            supported. Default: ``True``.
+
+    """
+
     def __init__(
         self,
         embed_dim: int,
@@ -183,8 +235,6 @@ class InterChunkBiMamba1(BiMamba1):
         delta_rank: Optional[int] = None,
         layer_norm_eps: float = 1e-5,
         norm: Optional[Union[bool, str, nn.Module, Callable[[torch.Tensor], torch.Tensor]]] = True,
-        mid_proj_bias: bool = False,
-        out_proj_bias: bool = False,
     ) -> None:
         super().__init__(
             embed_dim,
@@ -195,28 +245,29 @@ class InterChunkBiMamba1(BiMamba1):
             layer_norm_eps=layer_norm_eps,
             batch_first=True,
             norm=norm,
-            mid_proj_bias=mid_proj_bias,
-            out_proj_bias=out_proj_bias,
+            mid_proj_bias=False,
+            out_proj_bias=False,
         )
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Forward pass of inter-chunk dual-path biMamba-1 block.
+        The Mamba1 middle and output projections use no bias.
 
         Args:
             input (torch.Tensor): Input feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+                (batch_size, embed_dim, inter_length, chunk_size).
 
-        Returns:
-            torch.Tensor: Output feature of shape
-                (batch_size, num_features, inter_length, chunk_size).
+            Returns:
+                torch.Tensor: Output feature of shape
+                (batch_size, embed_dim, inter_length, chunk_size).
 
         """
-        batch_size, num_features, inter_length, chunk_size = input.size()
+        batch_size, embed_dim, inter_length, chunk_size = input.size()
 
         x = input.permute(0, 3, 2, 1)
-        x = x.reshape(batch_size * chunk_size, inter_length, num_features)
+        x = x.reshape(batch_size * chunk_size, inter_length, embed_dim)
         x = super().forward(x)
-        x = x.reshape(batch_size, chunk_size, inter_length, num_features)
+        x = x.reshape(batch_size, chunk_size, inter_length, embed_dim)
         output = x.permute(0, 3, 2, 1)
 
         return output
