@@ -49,8 +49,6 @@ namespace {
             scalar_t sum = valid ? d[feature_index] * _input : scalar_t(0);
 
             for (int64_t state_index = 0; state_index < num_states; ++state_index) {
-                __syncthreads();
-
                 const scalar_t initial =
                     chunk == 0
                         ? initial_state[(batch_index * num_features + feature_index) * num_states +
