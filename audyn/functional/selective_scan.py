@@ -12,7 +12,7 @@ def selective_scan(
     a: torch.Tensor,
     b: torch.Tensor,
     c: torch.Tensor,
-    d: torch.Tensor,
+    d: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Compute a selective recurrence with zero initial state.
 
@@ -23,7 +23,8 @@ def selective_scan(
         a (torch.Tensor): State coefficient of shape ``(num_features, num_states)``.
         b (torch.Tensor): Input coefficient of shape ``(batch_size, num_states, timesteps)``.
         c (torch.Tensor): Output coefficient of shape ``(batch_size, num_states, timesteps)``.
-        d (torch.Tensor): Skip coefficient of shape ``(num_features,)``.
+        d (torch.Tensor, optional): Skip coefficient of shape ``(num_features,)``.
+            If ``None``, omit the skip connection. Default: ``None``.
 
     Returns:
         torch.Tensor: Output of shape ``(batch_size, num_features, timesteps)``.
@@ -35,7 +36,10 @@ def selective_scan(
     supports first-order gradients only. On CUDA, ``num_features`` must not
     exceed the device's grid.y limit.
     """
-    tensors = (input, delta, a, b, c, d)
+    if d is None:
+        tensors = (input, delta, a, b, c)
+    else:
+        tensors = (input, delta, a, b, c, d)
 
     if not all(isinstance(x, torch.Tensor) for x in tensors):
         raise TypeError("all inputs must be torch.Tensor objects")
@@ -48,11 +52,14 @@ def selective_scan(
     ):
         raise ValueError("all inputs must have the same float32 or float64 dtype")
 
-    if (input.dim(), delta.dim(), a.dim(), b.dim(), c.dim(), d.dim()) != (3, 3, 2, 3, 3, 1):
+    if (input.dim(), delta.dim(), a.dim(), b.dim(), c.dim()) != (3, 3, 2, 3, 3):
         raise ValueError(
             "expected input,delta=(batch_size,num_features,time), a=(num_features,num_states), "
-            "b,c=(batch_size,num_states,timesteps), d=(num_features,)"
+            "b,c=(batch_size,num_states,timesteps)"
         )
+
+    if d is not None and d.dim() != 1:
+        raise ValueError("expected d=(num_features,)")
 
     batch_size, num_features, timesteps = input.size()
     num_states = a.size(1)
@@ -65,15 +72,23 @@ def selective_scan(
         or a.size() != (num_features, num_states)
         or b.size() != (batch_size, num_states, timesteps)
         or c.size() != b.size()
-        or d.size() != (num_features,)
     ):
         raise ValueError("incompatible selective scan shapes")
+
+    if d is not None and d.size() != (num_features,):
+        raise ValueError("incompatible selective scan shapes")
+
+    if d is None:
+        d = torch.zeros(num_features, device=input.device, dtype=input.dtype)
+
+    tensors = (input, delta, a, b, c, d)
 
     if input.device.type == "cpu":
         if _extension() is None:
             raise RuntimeError(
                 "CPU selective_scan requires the compiled audyn._C.selective_scan extension"
             )
+
         return _SelectiveScan.apply(*(tensor.contiguous() for tensor in tensors))
 
     if input.is_cuda:
@@ -165,7 +180,7 @@ def _selective_scan(
     a: torch.Tensor,
     b: torch.Tensor,
     c: torch.Tensor,
-    d: torch.Tensor,
+    d: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Compute a selective recurrence with zero initial state using Python.
 
@@ -176,7 +191,8 @@ def _selective_scan(
         a (torch.Tensor): State coefficient of shape ``(num_features, num_states)``.
         b (torch.Tensor): Input coefficient of shape ``(batch_size, num_states, timesteps)``.
         c (torch.Tensor): Output coefficient of shape ``(batch_size, num_states, timesteps)``.
-        d (torch.Tensor): Skip coefficient of shape ``(num_features,)``.
+        d (torch.Tensor, optional): Skip coefficient of shape ``(num_features,)``.
+            If ``None``, omit the skip connection. Default: ``None``.
 
     Returns:
         torch.Tensor: Output of shape ``(batch_size, num_features, timesteps)``.
@@ -199,7 +215,7 @@ def _selective_scan(
         _a = torch.exp(step.unsqueeze(dim=-1) * a)
         _b = b[:, :, timestep]
         _c = c[:, :, timestep]
-        _drive = d * _input
+        _drive = d * _input if d is not None else 0
         _input = step * _input
         _b = _input.unsqueeze(dim=-1) * _b.unsqueeze(dim=1)
         hidden_state = _a * hidden_state + _b
