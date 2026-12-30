@@ -56,10 +56,10 @@ def test_backbone_sequence_axes_and_order() -> None:
             handle.remove()
 
     assert observed == [
-        (0, "time", (6, 5, 4)),
         (0, "band", (10, 3, 4)),
-        (1, "time", (6, 5, 4)),
+        (0, "time", (6, 5, 4)),
         (1, "band", (10, 3, 4)),
+        (1, "time", (6, 5, 4)),
     ]
     assert output.size() == input.size()
 

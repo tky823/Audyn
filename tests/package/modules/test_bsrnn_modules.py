@@ -48,7 +48,7 @@ def test_bsrnn_block() -> None:
         for handle in handles:
             handle.remove()
 
-    assert observed == [("time", (6, 5, 4)), ("band", (10, 3, 4))]
+    assert observed == [("band", (10, 3, 4)), ("time", (6, 5, 4))]
     assert output.size() == input.size()
 
 
