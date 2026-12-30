@@ -91,7 +91,7 @@ class BandSplitRoFormerBackbone(nn.Module):
 
 
 class BandSplitRoFormerBlock(nn.Module):
-    """Model time, then frequency, for ``(batch_size, num_features, n_bins, n_frames)``.
+    """Model frequency, then time, for ``(batch_size, num_features, n_bins, n_frames)``.
 
     Internally, ``n_frames`` maps to ``inter_length`` and ``n_bins`` to ``chunk_size``.
     """
@@ -116,12 +116,11 @@ class BandSplitRoFormerBlock(nn.Module):
     ) -> None:
         super().__init__()
 
-        self.temporal_block = InterRoFormer(
+        self.band_block = IntraRoFormer(
             num_features,
             num_heads,
             head_channels,
             hidden_channels,
-            is_causal=is_causal,
             norm=norm,
             dropout=dropout,
             activation=activation,
@@ -131,11 +130,12 @@ class BandSplitRoFormerBlock(nn.Module):
             norm_first=norm_first,
             bias=bias,
         )
-        self.band_block = IntraRoFormer(
+        self.temporal_block = InterRoFormer(
             num_features,
             num_heads,
             head_channels,
             hidden_channels,
+            is_causal=is_causal,
             norm=norm,
             dropout=dropout,
             activation=activation,
@@ -160,8 +160,8 @@ class BandSplitRoFormerBlock(nn.Module):
         """
         # Map n_frames to inter_length and n_bins to chunk_size.
         x = input.transpose(-2, -1)
-        x = self.temporal_block(x)
         x = self.band_block(x)
+        x = self.temporal_block(x)
         output = x.transpose(-2, -1)
 
         return output
@@ -689,7 +689,7 @@ class AudioSeparatorCompatibleBandSplitRoFormerBlock(BandSplitRoFormerBlock):
     """Audio-separator-compatible block accepting
     ``(batch_size, num_features, n_bins, n_frames)``.
 
-    Time is processed before frequency, using the parent class's axis conversion.
+    Time is processed before frequency.
     """
 
     def __init__(
@@ -739,6 +739,26 @@ class AudioSeparatorCompatibleBandSplitRoFormerBlock(BandSplitRoFormerBlock):
             norm_first=norm_first,
             bias=bias,
         )
+
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
+        """Process time, then frequency, preserving the input shape.
+
+        Args:
+            input (torch.Tensor): Input feature of shape
+                (batch_size, num_features, n_bins, n_frames).
+
+        Returns:
+            torch.Tensor: Output feature of shape
+                (batch_size, num_features, n_bins, n_frames).
+
+        """
+        # Map n_frames to inter_length and n_bins to chunk_size.
+        x = input.transpose(-2, -1)
+        x = self.temporal_block(x)
+        x = self.band_block(x)
+        output = x.transpose(-2, -1)
+
+        return output
 
 
 class AudioSeparatorCompatibleIntraChunkRoFormer(IntraChunkRoFormer):

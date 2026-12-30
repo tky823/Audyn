@@ -937,7 +937,7 @@ class BandSplitRNNBackbone(nn.Module):
 
 
 class BandSplitRNNBlock(nn.Module):
-    """RNN block for band and sequence modeling."""
+    """Model frequency, then time, for band-split RNN."""
 
     def __init__(
         self,
@@ -950,10 +950,10 @@ class BandSplitRNNBlock(nn.Module):
     ) -> None:
         super().__init__()
 
+        self.band_block = IntraRNN(num_features, hidden_channels, norm=norm, rnn=rnn, eps=eps)
         self.temporal_block = InterRNN(
             num_features, hidden_channels, norm=norm, is_causal=is_causal, rnn=rnn, eps=eps
         )
-        self.band_block = IntraRNN(num_features, hidden_channels, norm=norm, rnn=rnn, eps=eps)
 
     def forward(self, input: torch.Tensor) -> torch.Tensor:
         """Forward pass of RNN block for Band-split RNN.
@@ -969,8 +969,8 @@ class BandSplitRNNBlock(nn.Module):
         """
         # Map n_frames to inter_length and n_bins to chunk_size.
         x = input.transpose(-2, -1)
-        x = self.temporal_block(x)
         x = self.band_block(x)
+        x = self.temporal_block(x)
         output = x.transpose(-2, -1)
 
         return output
