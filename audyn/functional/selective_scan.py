@@ -1,5 +1,3 @@
-"""Real selective scan with CPU and CUDA extensions."""
-
 from types import ModuleType
 from typing import Tuple
 
