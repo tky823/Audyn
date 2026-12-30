@@ -8,9 +8,9 @@
 namespace audyn {
     static void check_cpu_inputs(const at::Tensor &input, const at::Tensor &delta,
                                  const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
-                                 const at::Tensor &d) {
-        const std::vector<at::Tensor> tensors{input, delta, a, b, c, d};
-        const int ranks[] = {3, 3, 2, 3, 3, 1};
+                                 const at::Tensor &d, const at::Tensor &initial_state) {
+        const std::vector<at::Tensor> tensors{input, delta, a, b, c, d, initial_state};
+        const int ranks[] = {3, 3, 2, 3, 3, 1, 3};
 
         TORCH_CHECK(input.scalar_type() == at::kFloat || input.scalar_type() == at::kDouble,
                     "expected float32 or float64");
@@ -29,6 +29,9 @@ namespace audyn {
 
         TORCH_CHECK(batch_size > 0 && num_features > 0 && timesteps > 0 && num_states > 0,
                     "dimensions must be positive");
+        TORCH_CHECK(initial_state.size(0) == batch_size && initial_state.size(1) == num_features &&
+                        initial_state.size(2) == num_states,
+                    "invalid initial_state shape");
         TORCH_CHECK(delta.sizes() == input.sizes() && a.size(0) == num_features &&
                         b.size(0) == batch_size && b.size(1) == num_states &&
                         b.size(2) == timesteps && c.sizes() == b.sizes() &&
@@ -36,12 +39,12 @@ namespace audyn {
                     "incompatible shapes");
     }
 
-    at::Tensor selective_scan_forward_cpu(const at::Tensor &input, const at::Tensor &delta,
-                                          const at::Tensor &a, const at::Tensor &b,
-                                          const at::Tensor &c, const at::Tensor &d) {
-        check_cpu_inputs(input, delta, a, b, c, d);
+    std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cpu(
+        const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
+        const at::Tensor &c, const at::Tensor &d, const at::Tensor &initial_state) {
+        check_cpu_inputs(input, delta, a, b, c, d, initial_state);
 
-        for (const auto &tensor : {input, delta, a, b, c, d}) {
+        for (const auto &tensor : {input, delta, a, b, c, d, initial_state}) {
             TORCH_CHECK(!at::GradMode::is_enabled() || !tensor.requires_grad(),
                         "forward_cpu requires torch.no_grad(); use backward_cpu for gradients");
         }
@@ -49,6 +52,7 @@ namespace audyn {
         const auto batch_size = input.size(0), num_features = input.size(1),
                    timesteps = input.size(2), num_states = a.size(1);
         auto output = at::empty_like(input);
+        auto last_state = at::empty_like(initial_state);
 
         AT_DISPATCH_FLOATING_TYPES(input.scalar_type(), "selective_scan_forward_cpu", [&] {
             const auto *input_ptr = input.data_ptr<scalar_t>();
@@ -62,7 +66,8 @@ namespace audyn {
             at::parallel_for(0, batch_size * num_features, 1, [&](int64_t start, int64_t end) {
                 std::vector<scalar_t> hidden_state(num_states);
                 for (auto series_index = start; series_index < end; ++series_index) {
-                    std::fill(hidden_state.begin(), hidden_state.end(), scalar_t(0));
+                    std::copy_n(initial_state.data_ptr<scalar_t>() + series_index * num_states,
+                                num_states, hidden_state.begin());
                     const auto batch_index = series_index / num_features;
                     const auto feature_index = series_index % num_features;
 
@@ -85,28 +90,37 @@ namespace audyn {
 
                         output_ptr[input_offset] = sum + d_ptr[feature_index] * _input;
                     }
+                    std::copy(hidden_state.begin(), hidden_state.end(),
+                              last_state.data_ptr<scalar_t>() + series_index * num_states);
                 }
             });
         });
 
-        return output;
+        return {output, last_state};
     }
 
     // Recompute states per series, then differentiate the recurrence in reverse time.
     // Batch ownership avoids races in b/c; a/d are reduced across batches below.
-    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
-    selective_scan_backward_cpu(const at::Tensor &grad_output, const at::Tensor &input,
-                                const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-                                const at::Tensor &c, const at::Tensor &d) {
-        check_cpu_inputs(input, delta, a, b, c, d);
+    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+    selective_scan_backward_cpu(const at::Tensor &grad_output, const at::Tensor &grad_last_state,
+                                const at::Tensor &input, const at::Tensor &delta,
+                                const at::Tensor &a, const at::Tensor &b, const at::Tensor &c,
+                                const at::Tensor &d, const at::Tensor &initial_state) {
+        check_cpu_inputs(input, delta, a, b, c, d, initial_state);
         TORCH_CHECK(grad_output.device() == input.device() && grad_output.is_contiguous() &&
                         grad_output.scalar_type() == input.scalar_type() &&
                         grad_output.sizes() == input.sizes(),
                     "grad_output must match input shape, dtype and device and be contiguous");
 
+        TORCH_CHECK(grad_last_state.device() == input.device() &&
+                        grad_last_state.scalar_type() == input.scalar_type() &&
+                        grad_last_state.is_contiguous() &&
+                        grad_last_state.sizes() == initial_state.sizes(),
+                    "invalid grad_last_state");
         at::NoGradGuard no_grad;
         const auto batch_size = input.size(0), num_features = input.size(1),
                    timesteps = input.size(2), num_states = a.size(1);
+        auto grad_initial_state = at::empty_like(initial_state);
         auto grad_input = at::empty_like(input), grad_delta = at::empty_like(delta);
         auto grad_b = at::zeros_like(b), grad_c = at::zeros_like(c);
         auto batch_grad_a = at::zeros({batch_size, num_features, num_states}, input.options());
@@ -134,11 +148,12 @@ namespace audyn {
                 for (auto batch_index = start; batch_index < end; ++batch_index) {
                     for (int64_t feature_index = 0; feature_index < num_features;
                          ++feature_index) {
-                        std::fill(hidden_states.begin(), hidden_states.begin() + num_states,
-                                  scalar_t(0));
-                        std::fill(grad_hidden_state.begin(), grad_hidden_state.end(), scalar_t(0));
                         const auto series_index = batch_index * num_features + feature_index;
-
+                        std::copy_n(initial_state.data_ptr<scalar_t>() + series_index * num_states,
+                                    num_states, hidden_states.begin());
+                        std::copy_n(
+                            grad_last_state.data_ptr<scalar_t>() + series_index * num_states,
+                            num_states, grad_hidden_state.begin());
                         for (int64_t timestep = 0; timestep < timesteps; ++timestep) {
                             const auto input_offset = series_index * timesteps + timestep;
                             const scalar_t _delta = delta_ptr[input_offset];
@@ -191,11 +206,15 @@ namespace audyn {
                             grad_input_ptr[input_offset] = _grad_input;
                             grad_delta_ptr[input_offset] = _grad_delta;
                         }
+                        std::copy(
+                            grad_hidden_state.begin(), grad_hidden_state.end(),
+                            grad_initial_state.data_ptr<scalar_t>() + series_index * num_states);
                     }
                 }
             });
         });
 
-        return {grad_input, grad_delta, batch_grad_a.sum(0), grad_b, grad_c, batch_grad_d.sum(0)};
+        return {grad_input, grad_delta,          batch_grad_a.sum(0), grad_b,
+                grad_c,     batch_grad_d.sum(0), grad_initial_state};
     }
 }  // namespace audyn

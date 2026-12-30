@@ -6,14 +6,14 @@
 
 #include <tuple>
 
-std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
+std::tuple<at::Tensor, at::Tensor, at::Tensor> selective_scan_forward_cuda(
     const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-    const at::Tensor &c, const at::Tensor &d);
-std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
-selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &input,
-                             const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-                             const at::Tensor &c, const at::Tensor &d,
-                             const at::Tensor &last_states);
+    const at::Tensor &c, const at::Tensor &d, const at::Tensor &initial_state);
+std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &grad_last_state,
+                             const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a,
+                             const at::Tensor &b, const at::Tensor &c, const at::Tensor &d,
+                             const at::Tensor &initial_state, const at::Tensor &last_states);
 
 namespace {
     void check_tensor(const at::Tensor &tensor, const char *name, int dims,
@@ -27,11 +27,17 @@ namespace {
     }
 
     void check_inputs(const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a,
-                      const at::Tensor &b, const at::Tensor &c, const at::Tensor &d) {
+                      const at::Tensor &b, const at::Tensor &c, const at::Tensor &d,
+                      const at::Tensor &initial_state) {
         TORCH_CHECK(input.is_cuda() && input.is_contiguous() && input.dim() == 3,
                     "input must be contiguous CUDA (batch, feature, time)");
         TORCH_CHECK(input.scalar_type() == at::kFloat || input.scalar_type() == at::kDouble,
                     "selective_scan supports float32 and float64");
+        check_tensor(initial_state, "initial_state", 3, input);
+        TORCH_CHECK(initial_state.size(0) == input.size(0) &&
+                        initial_state.size(1) == input.size(1) &&
+                        initial_state.size(2) == a.size(1),
+                    "invalid initial_state shape");
         check_tensor(a, "a", 2, input);
         check_tensor(b, "b", 3, input);
         check_tensor(c, "c", 3, input);
@@ -56,19 +62,22 @@ namespace {
 }  // namespace
 
 namespace audyn {
-    std::tuple<at::Tensor, at::Tensor> selective_scan_forward(
+    std::tuple<at::Tensor, at::Tensor, at::Tensor> selective_scan_forward(
         const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-        const at::Tensor &c, const at::Tensor &d) {
-        check_inputs(input, delta, a, b, c, d);
-        return selective_scan_forward_cuda(input, delta, a, b, c, d);
+        const at::Tensor &c, const at::Tensor &d, const at::Tensor &initial_state) {
+        check_inputs(input, delta, a, b, c, d, initial_state);
+        return selective_scan_forward_cuda(input, delta, a, b, c, d, initial_state);
     }
 
-    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
-    selective_scan_backward(const at::Tensor &grad_output, const at::Tensor &input,
-                            const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-                            const at::Tensor &c, const at::Tensor &d,
-                            const at::Tensor &last_states) {
-        check_inputs(input, delta, a, b, c, d);
+    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+    selective_scan_backward(const at::Tensor &grad_output, const at::Tensor &grad_last_state,
+                            const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a,
+                            const at::Tensor &b, const at::Tensor &c, const at::Tensor &d,
+                            const at::Tensor &initial_state, const at::Tensor &last_states) {
+        check_inputs(input, delta, a, b, c, d, initial_state);
+        check_tensor(grad_last_state, "grad_last_state", 3, input);
+        TORCH_CHECK(grad_last_state.sizes() == initial_state.sizes(),
+                    "invalid grad_last_state shape");
         check_tensor(grad_output, "grad_output", 3, input);
         check_tensor(last_states, "last_states", 4, input);
         TORCH_CHECK(grad_output.sizes() == input.sizes(), "grad_output must match input");
@@ -78,7 +87,8 @@ namespace audyn {
                                                    scan_threads_per_block &&
                         last_states.size(3) == a.size(1),
                     "invalid last_states shape");
-        return selective_scan_backward_cuda(grad_output, input, delta, a, b, c, d, last_states);
+        return selective_scan_backward_cuda(grad_output, grad_last_state, input, delta, a, b, c, d,
+                                            initial_state, last_states);
     }
 }  // namespace audyn
 
@@ -86,7 +96,7 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("forward", &audyn::selective_scan_forward,
           "input,delta: (batch_size,num_features,timesteps); a: (num_features,num_states); b,c: "
           "(batch_size,num_states,timesteps); d: "
-          "(num_features,). Returns (output, last_states).");
+          "(num_features,). Returns (output, last_state, last_states).");
     m.def("backward", &audyn::selective_scan_backward,
-          "Return gradients for (input, delta, a, b, c, d), in that order.");
+          "Return gradients for (input, delta, a, b, c, d, initial_state), in that order.");
 }

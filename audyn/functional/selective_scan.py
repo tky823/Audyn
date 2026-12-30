@@ -13,8 +13,9 @@ def selective_scan(
     b: torch.Tensor,
     c: torch.Tensor,
     d: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """Compute a selective recurrence with zero initial state.
+    initial_state: torch.Tensor | None = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Compute a selective recurrence with an optional initial state.
 
     Args:
         input (torch.Tensor): Input of shape ``(batch_size, num_features, timesteps)``.
@@ -25,9 +26,12 @@ def selective_scan(
         c (torch.Tensor): Output coefficient of shape ``(batch_size, num_states, timesteps)``.
         d (torch.Tensor, optional): Skip coefficient of shape ``(num_features,)``.
             If ``None``, omit the skip connection. Default: ``None``.
+        initial_state (torch.Tensor, optional): State of shape
+            ``(batch_size, num_features, num_states)``. Defaults to zeros.
 
     Returns:
-        torch.Tensor: Output of shape ``(batch_size, num_features, timesteps)``.
+        Tuple[torch.Tensor, torch.Tensor]: Output sequence and final state of shape
+            ``(batch_size, num_features, num_states)``.
 
     All inputs must share a device and have float32 or float64 dtype. No softplus
     is applied to ``delta``. Coefficients ``b`` and ``c`` are shared over features.
@@ -81,7 +85,25 @@ def selective_scan(
     if d is None:
         d = torch.zeros(num_features, device=input.device, dtype=input.dtype)
 
-    tensors = (input, delta, a, b, c, d)
+    if initial_state is None:
+        initial_state = torch.zeros(
+            (batch_size, num_features, num_states), device=input.device, dtype=input.dtype
+        )
+
+    if not isinstance(initial_state, torch.Tensor):
+        raise TypeError("initial_state must be a torch.Tensor")
+
+    if (
+        initial_state.size() != (batch_size, num_features, num_states)
+        or initial_state.device != input.device
+        or initial_state.dtype != input.dtype
+    ):
+        raise ValueError(
+            "initial_state must match input device, dtype and "
+            "(batch_size, num_features, num_states)"
+        )
+
+    tensors = (input, delta, a, b, c, d, initial_state)
 
     if input.device.type == "cpu":
         if _extension() is None:
@@ -97,7 +119,7 @@ def selective_scan(
         if extension is not None:
             return _SelectiveScan.apply(*(tensor.contiguous() for tensor in tensors))
 
-        return _selective_scan(input, delta, a, b, c, d)
+        return _selective_scan(input, delta, a, b, c, d, initial_state)
 
     raise NotImplementedError("selective_scan supports CPU and CUDA devices")
 
@@ -112,25 +134,36 @@ class _SelectiveScan(torch.autograd.Function):
         b: torch.Tensor,
         c: torch.Tensor,
         d: torch.Tensor,
-    ) -> torch.Tensor:
+        initial_state: torch.Tensor,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
         ctx.is_cpu = input.device.type == "cpu"
         extension = _extension() if ctx.is_cpu else _cuda_extension()
 
         assert extension is not None
 
         if ctx.is_cpu:
-            output = extension.forward_cpu(input, delta, a, b, c, d)
-            ctx.save_for_backward(input, delta, a, b, c, d)
+            output, last_state = extension.forward_cpu(input, delta, a, b, c, d, initial_state)
+            ctx.save_for_backward(input, delta, a, b, c, d, initial_state)
         else:  # pragma: no cover
-            output, last_states = extension.forward(input, delta, a, b, c, d)
-            ctx.save_for_backward(input, delta, a, b, c, d, last_states)
+            output, last_state, last_states = extension.forward(
+                input, delta, a, b, c, d, initial_state
+            )
+            ctx.save_for_backward(input, delta, a, b, c, d, initial_state, last_states)
 
-        return output
+        return output, last_state
 
     @staticmethod
     def backward(
-        ctx, grad_output
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        ctx, grad_output, grad_last_state
+    ) -> Tuple[
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+        torch.Tensor,
+    ]:
         extension = _extension() if ctx.is_cpu else _cuda_extension()
 
         assert extension is not None
@@ -144,7 +177,8 @@ class _SelectiveScan(torch.autograd.Function):
             grad_b,
             grad_c,
             grad_d,
-        ) = backward(grad_output.contiguous(), *ctx.saved_tensors)
+            grad_initial_state,
+        ) = backward(grad_output.contiguous(), grad_last_state.contiguous(), *ctx.saved_tensors)
 
         return (
             grad_input,
@@ -153,6 +187,7 @@ class _SelectiveScan(torch.autograd.Function):
             grad_b,
             grad_c,
             grad_d,
+            grad_initial_state,
         )
 
 
@@ -181,8 +216,9 @@ def _selective_scan(
     b: torch.Tensor,
     c: torch.Tensor,
     d: torch.Tensor | None = None,
-) -> torch.Tensor:
-    """Compute a selective recurrence with zero initial state using Python.
+    initial_state: torch.Tensor | None = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Compute a selective recurrence with an optional initial state using Python.
 
     Args:
         input (torch.Tensor): Input of shape ``(batch_size, num_features, timesteps)``.
@@ -193,9 +229,12 @@ def _selective_scan(
         c (torch.Tensor): Output coefficient of shape ``(batch_size, num_states, timesteps)``.
         d (torch.Tensor, optional): Skip coefficient of shape ``(num_features,)``.
             If ``None``, omit the skip connection. Default: ``None``.
+        initial_state (torch.Tensor, optional): State of shape
+            ``(batch_size, num_features, num_states)``. Defaults to zeros.
 
     Returns:
-        torch.Tensor: Output of shape ``(batch_size, num_features, timesteps)``.
+        Tuple[torch.Tensor, torch.Tensor]: Output sequence and final state of shape
+            ``(batch_size, num_features, num_states)``.
 
     """
     factory_kwargs = {
@@ -206,7 +245,9 @@ def _selective_scan(
     batch_size, num_features, timesteps = input.size()
     num_states = a.size(1)
 
-    hidden_state = torch.zeros((batch_size, num_features, num_states), **factory_kwargs)
+    hidden_state = initial_state
+    if hidden_state is None:
+        hidden_state = torch.zeros((batch_size, num_features, num_states), **factory_kwargs)
     output = []
 
     for timestep in range(timesteps):
@@ -225,4 +266,4 @@ def _selective_scan(
 
     output = torch.stack(output, dim=-1)
 
-    return output
+    return output, hidden_state
