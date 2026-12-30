@@ -93,12 +93,16 @@ def test_cpu_forward_validation(invalid):
         extension.forward_cpu(*inputs)
 
 
-def test_cpu_backward_gradcheck():
+@pytest.mark.parametrize("with_skip", [False, True])
+def test_cpu_backward_gradcheck(with_skip):
     torch.manual_seed(0)
     shapes = [(2, 2, 3), (2, 2, 3), (2, 2), (2, 2, 3), (2, 2, 3), (2,)]
     inputs = [
         torch.randn(shape, dtype=torch.float64).mul_(0.1).requires_grad_() for shape in shapes
     ]
+
+    if not with_skip:
+        inputs = inputs[:-1]
 
     assert torch.autograd.gradcheck(selective_scan, tuple(inputs))
 
@@ -207,3 +211,45 @@ def test_cuda_extension_fallback(monkeypatch):
         torch.autograd.grad(output.sum(), inputs), torch.autograd.grad(expected.sum(), inputs)
     ):
         torch.testing.assert_close(gradient, reference)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("backend", ["cpu", "cuda", "cuda_fallback"])
+def test_selective_scan_without_skip(monkeypatch, dtype, backend):
+    import importlib
+
+    module = importlib.import_module("audyn.functional.selective_scan")
+    device = "cpu" if backend == "cpu" else "cuda"
+
+    if device == "cuda":
+        if not torch.cuda.is_available():
+            pytest.skip("CUDA required")
+        if backend == "cuda":
+            assert module._cuda_extension() is not None
+        else:
+            monkeypatch.setattr(module, "_cuda_extension", lambda: None)
+
+    torch.manual_seed(0)
+    shapes = [(2, 3, 7), (2, 3, 7), (3, 4), (2, 4, 7), (2, 4, 7)]
+
+    inputs = []
+
+    for shape in shapes:
+        inputs.append(torch.randn(shape, device=device, dtype=dtype).mul_(0.1).requires_grad_())
+
+    expected = _selective_scan(*inputs, torch.zeros(3, device=device, dtype=dtype))
+    output = selective_scan(*inputs)
+    tolerance = 1e-4 if dtype == torch.float32 else 1e-10
+
+    torch.testing.assert_close(output, expected, atol=tolerance, rtol=tolerance)
+    torch.testing.assert_close(
+        selective_scan(*inputs, d=None), output, atol=tolerance, rtol=tolerance
+    )
+    torch.testing.assert_close(_selective_scan(*inputs), expected, atol=tolerance, rtol=tolerance)
+    grad_output = torch.randn_like(output)
+
+    for gradient, reference in zip(
+        torch.autograd.grad(output, inputs, grad_output),
+        torch.autograd.grad(expected, inputs, grad_output),
+    ):
+        torch.testing.assert_close(gradient, reference, atol=tolerance, rtol=tolerance)
