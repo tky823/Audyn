@@ -116,10 +116,10 @@ def selective_scan(
     if input.is_cuda:
         extension = _cuda_extension()
 
-        if extension is not None:
+        if extension is None:
+            return _selective_scan(input, delta, a, b, c, d, initial_state)
+        else:
             return _SelectiveScan.apply(*(tensor.contiguous() for tensor in tensors))
-
-        return _selective_scan(input, delta, a, b, c, d, initial_state)
 
     raise NotImplementedError("selective_scan supports CPU and CUDA devices")
 
@@ -246,8 +246,10 @@ def _selective_scan(
     num_states = a.size(1)
 
     hidden_state = initial_state
+
     if hidden_state is None:
         hidden_state = torch.zeros((batch_size, num_features, num_states), **factory_kwargs)
+
     output = []
 
     for timestep in range(timesteps):
