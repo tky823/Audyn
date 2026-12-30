@@ -55,11 +55,11 @@ namespace {
                         : last_states[chunk_offset + (chunk - 1) * num_states + state_index];
                 const int64_t bc_offset =
                     (batch_index * num_states + state_index) * timesteps + timestep;
-                const scalar_t coefficient = a[feature_index * num_states + state_index];
+                const scalar_t _a = a[feature_index * num_states + state_index];
                 Affine<scalar_t> item{scalar_t(1), scalar_t(0)};
 
                 if (valid) {
-                    item = {exp(step * coefficient), step * b[bc_offset] * _input};
+                    item = {exp(step * _a), step * b[bc_offset] * _input};
                 }
 
                 Affine<scalar_t> prefix;
@@ -130,7 +130,7 @@ namespace {
             for (int64_t state_index = 0; state_index < num_states; ++state_index) {
                 __syncthreads();
 
-                const scalar_t coefficient = a[feature_index * num_states + state_index];
+                const scalar_t _a = a[feature_index * num_states + state_index];
                 const int64_t bc_offset = (batch_index * num_states + state_index) * timesteps;
                 const scalar_t initial =
                     chunk == 0
@@ -144,9 +144,8 @@ namespace {
                 if (valid) {
                     const int64_t forward_offset = input_offset + forward_timestep;
                     const scalar_t step = delta[forward_offset];
-                    forward_item = {
-                        exp(step * coefficient),
-                        step * b[bc_offset + forward_timestep] * input[forward_offset]};
+                    forward_item = {exp(step * _a), step * b[bc_offset + forward_timestep] *
+                                                        input[forward_offset]};
                 }
 
                 Affine<scalar_t> forward_prefix;
@@ -162,10 +161,9 @@ namespace {
                 Affine<scalar_t> reverse_item{scalar_t(1), scalar_t(0)};
 
                 if (valid) {
-                    const scalar_t next_transition =
-                        reverse_timestep + 1 < timesteps
-                            ? exp(delta[reverse_offset + 1] * coefficient)
-                            : scalar_t(1);
+                    const scalar_t next_transition = reverse_timestep + 1 < timesteps
+                                                         ? exp(delta[reverse_offset + 1] * _a)
+                                                         : scalar_t(1);
                     reverse_item = {next_transition,
                                     _grad_output * c[bc_offset + reverse_timestep]};
                 }
@@ -187,17 +185,16 @@ namespace {
 
                 if (valid) {
                     const int64_t _bc_offset = bc_offset + reverse_timestep;
-                    const scalar_t step = delta[reverse_offset];
-                    const scalar_t transition = exp(step * coefficient);
+                    const scalar_t _delta = delta[reverse_offset];
+                    const scalar_t transition = exp(_delta * _a);
                     const int64_t forward_index = chunk_size - 1 - thread_index;
                     const scalar_t previous =
                         forward_index == 0 ? initial : hidden_state[forward_index - 1];
-                    _grad_a = grad * step * transition * previous;
-                    atomicAdd(grad_b + _bc_offset, grad * step * _input);
+                    _grad_a = grad * _delta * transition * previous;
+                    atomicAdd(grad_b + _bc_offset, grad * _delta * _input);
                     atomicAdd(grad_c + _bc_offset, _grad_output * hidden_state[forward_index]);
-                    _grad_input += grad * step * b[_bc_offset];
-                    _grad_delta +=
-                        grad * (coefficient * transition * previous + b[_bc_offset] * _input);
+                    _grad_input += grad * _delta * b[_bc_offset];
+                    _grad_delta += grad * (_a * transition * previous + b[_bc_offset] * _input);
                 }
 
                 const scalar_t grad_a_sum = Reduce(reduction_storage).Sum(_grad_a);

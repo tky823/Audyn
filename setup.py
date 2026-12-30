@@ -129,6 +129,10 @@ class BuildExtension(_BuildExtension):
                     "csrc/bipartite_match.cpp",
                 ],
             },
+            {
+                "name": "audyn._C.selective_scan",
+                "sources": ["csrc/selective_scan.cpp", "csrc/selective_scan_cpu.cpp"],
+            },
         ]
     )
 
@@ -174,8 +178,8 @@ for extension in BuildExtension.cpp_extensions:
 if torch.version.cuda is not None and CUDA_HOME is not None:
     extensions.append(
         CUDAExtension(
-            name="audyn._C.selective_scan",
-            sources=["csrc/selective_scan.cpp", "csrc/selective_scan_kernel.cu"],
+            name="audyn._C.selective_scan_cuda",
+            sources=["csrc/selective_scan_cuda.cpp", "csrc/selective_scan_kernel.cu"],
         )
     )
 

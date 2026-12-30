@@ -3,6 +3,7 @@
 
 #include <torch/extension.h>
 
+#include <tuple>
 #include <vector>
 
 namespace audyn {
@@ -14,6 +15,13 @@ namespace audyn {
         at::Tensor input, at::Tensor target, at::Tensor input_lengths, at::Tensor target_lengths,
         const float tolerance);
     at::Tensor hungarian(const at::Tensor &cost);
+    at::Tensor selective_scan_forward_cpu(const at::Tensor &input, const at::Tensor &delta,
+                                          const at::Tensor &a, const at::Tensor &b,
+                                          const at::Tensor &c, const at::Tensor &d);
+    std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+    selective_scan_backward_cpu(const at::Tensor &grad_output, const at::Tensor &input,
+                                const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
+                                const at::Tensor &c, const at::Tensor &d);
     std::tuple<at::Tensor, at::Tensor> selective_scan_forward(
         const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
         const at::Tensor &c, const at::Tensor &d);

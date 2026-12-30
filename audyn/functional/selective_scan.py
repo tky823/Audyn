@@ -1,4 +1,4 @@
-"""Real selective scan with an optional CUDA extension."""
+"""Real selective scan with CPU and CUDA extensions."""
 
 from types import ModuleType
 from typing import Tuple
@@ -30,7 +30,10 @@ def selective_scan(
 
     All inputs must share a device and have float32 or float64 dtype. No softplus
     is applied to ``delta``. Coefficients ``b`` and ``c`` are shared over features.
-    On CUDA, ``num_features`` must not exceed the device's grid.y limit.
+    CPU inputs require the compiled CPU extension. CUDA inputs use the PyTorch
+    implementation when the CUDA extension is unavailable. Compiled backward
+    supports first-order gradients only. On CUDA, ``num_features`` must not
+    exceed the device's grid.y limit.
     """
     tensors = (input, delta, a, b, c, d)
 
@@ -66,13 +69,25 @@ def selective_scan(
     ):
         raise ValueError("incompatible selective scan shapes")
 
-    if input.is_cuda and _extension() is not None:  # pragma: no cover
-        return _SelectiveScan.apply(*(x.contiguous() for x in tensors))
+    if input.device.type == "cpu":
+        if _extension() is None:
+            raise RuntimeError(
+                "CPU selective_scan requires the compiled audyn._C.selective_scan extension"
+            )
+        return _SelectiveScan.apply(*(tensor.contiguous() for tensor in tensors))
 
-    return _selective_scan(input, delta, a, b, c, d)
+    if input.is_cuda:
+        extension = _cuda_extension()
+
+        if extension is not None:
+            return _SelectiveScan.apply(*(tensor.contiguous() for tensor in tensors))
+
+        return _selective_scan(input, delta, a, b, c, d)
+
+    raise NotImplementedError("selective_scan supports CPU and CUDA devices")
 
 
-class _SelectiveScan(torch.autograd.Function):  # pragma: no cover
+class _SelectiveScan(torch.autograd.Function):
     @staticmethod
     def forward(
         ctx,
@@ -83,12 +98,17 @@ class _SelectiveScan(torch.autograd.Function):  # pragma: no cover
         c: torch.Tensor,
         d: torch.Tensor,
     ) -> torch.Tensor:
-        extension = _extension()
+        ctx.is_cpu = input.device.type == "cpu"
+        extension = _extension() if ctx.is_cpu else _cuda_extension()
 
         assert extension is not None
 
-        output, last_states = extension.forward(input, delta, a, b, c, d)
-        ctx.save_for_backward(input, delta, a, b, c, d, last_states)
+        if ctx.is_cpu:
+            output = extension.forward_cpu(input, delta, a, b, c, d)
+            ctx.save_for_backward(input, delta, a, b, c, d)
+        else:  # pragma: no cover
+            output, last_states = extension.forward(input, delta, a, b, c, d)
+            ctx.save_for_backward(input, delta, a, b, c, d, last_states)
 
         return output
 
@@ -96,9 +116,11 @@ class _SelectiveScan(torch.autograd.Function):  # pragma: no cover
     def backward(
         ctx, grad_output
     ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        extension = _extension()
+        extension = _extension() if ctx.is_cpu else _cuda_extension()
 
         assert extension is not None
+
+        backward = extension.backward_cpu if ctx.is_cpu else extension.backward
 
         (
             grad_input,
@@ -107,7 +129,7 @@ class _SelectiveScan(torch.autograd.Function):  # pragma: no cover
             grad_b,
             grad_c,
             grad_d,
-        ) = extension.backward(grad_output.contiguous(), *ctx.saved_tensors)
+        ) = backward(grad_output.contiguous(), *ctx.saved_tensors)
 
         return (
             grad_input,
@@ -126,6 +148,15 @@ def _extension() -> ModuleType | None:  # pragma: no cover
         return None
 
     return selective_scan
+
+
+def _cuda_extension() -> ModuleType | None:  # pragma: no cover
+    try:
+        from audyn._C import selective_scan_cuda
+    except ImportError:
+        return None
+
+    return selective_scan_cuda
 
 
 def _selective_scan(
