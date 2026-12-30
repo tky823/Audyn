@@ -29,16 +29,27 @@ def test_bsrnn_backbone() -> None:
 
 def test_bsrnn_block() -> None:
     torch.manual_seed(0)
+    model = BandSplitRNNBlock(4, 6, norm=False)
+    observed = []
+    handles = []
 
-    batch_size, n_bands, n_frames = 4, 3, 128
-    num_features, hidden_channels = 6, 5
+    for name, path in [("time", model.temporal_block), ("band", model.band_block)]:
+        handle = path.rnn.register_forward_pre_hook(
+            lambda _, args, name=name: observed.append((name, args[0].size()))
+        )
+        handles.append(handle)
 
-    model = BandSplitRNNBlock(num_features, hidden_channels)
-    input = torch.randn((batch_size, num_features, n_bands, n_frames))
+    input = torch.randn(2, 4, 3, 5)
 
-    output = model(input)
+    try:
+        with torch.no_grad():
+            output = model(input)
+    finally:
+        for handle in handles:
+            handle.remove()
 
-    assert output.size() == (batch_size, num_features, n_bands, n_frames)
+    assert observed == [("band", (10, 3, 4)), ("time", (6, 5, 4))]
+    assert output.size() == input.size()
 
 
 def test_bsrnn_band_split_block() -> None:

@@ -300,12 +300,12 @@ class AudioSeparatorCompatibleBandSplitRoFormer(BandSplitRoFormer):
             )
             model.load_state_dict(state_dict["model"])
         elif pretrained_model_name_or_path == "audio-separator_melbsroformer":
-            url = "https://github.com/tky823/Audyn/releases/download/v0.4.0/audio-separator_melbsroformer.pth"  # noqa: E501
+            url = "https://github.com/tky823/Audyn/releases/download/v0.4.1/audio-separator_melbsroformer.pth"  # noqa: E501
             filename = os.path.basename(url)
             path = os.path.join(
                 model_cache_dir,
                 "AudioSeparatorCompatibleBandSplitRoFormer",
-                "e4704501",
+                "7d46f770",
                 filename,
             )
             download_file_from_github_release(url, path)
