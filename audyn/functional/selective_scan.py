@@ -251,13 +251,13 @@ def _selective_scan(
     output = []
 
     for timestep in range(timesteps):
-        step = delta[:, :, timestep]
+        _delta = delta[:, :, timestep]
         _input = input[:, :, timestep]
-        _a = torch.exp(step.unsqueeze(dim=-1) * a)
+        _a = torch.exp(_delta.unsqueeze(dim=-1) * a)
         _b = b[:, :, timestep]
         _c = c[:, :, timestep]
         _drive = d * _input if d is not None else 0
-        _input = step * _input
+        _input = _delta * _input
         _b = _input.unsqueeze(dim=-1) * _b.unsqueeze(dim=1)
         hidden_state = _a * hidden_state + _b
         _c = hidden_state * _c.unsqueeze(dim=1)
