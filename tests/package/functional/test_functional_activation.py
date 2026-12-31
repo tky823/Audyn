@@ -107,6 +107,73 @@ def test_scaled_dot_product_attention(
     allclose(output_sdpa, output_naive, atol=1e-6)
 
 
+@pytest.mark.skipif(
+    version.parse(torch.__version__) < version.parse("2.0"), reason="torch >= 2.0 is required."
+)
+@pytest.mark.parametrize("need_weights", [True, False])
+@pytest.mark.parametrize("use_key_padding_mask", [True, False])
+@pytest.mark.parametrize("mask_kind", [None, "bool", "float", "per_head"])
+@pytest.mark.parametrize("query_length,key_length", [(4, 4), (3, 5), (5, 3)])
+def test_scaled_dot_product_attention_causal(
+    need_weights, use_key_padding_mask, mask_kind, query_length, key_length
+):
+    torch.manual_seed(0)
+
+    query = torch.randn(2, 2, query_length, 4)
+    key = torch.randn(2, 2, key_length, 4)
+    value = torch.randn_like(key)
+    causal_mask = torch.ones(query_length, key_length, dtype=torch.bool).triu(1)
+    key_padding_mask = None
+
+    if use_key_padding_mask:
+        key_padding_mask = torch.zeros(2, key_length, dtype=torch.bool)
+        key_padding_mask[0, -1] = True
+
+    attn_mask = None
+    reference_mask = causal_mask
+
+    if mask_kind is not None:
+        blocked = torch.zeros_like(causal_mask)
+        blocked[-1, 1] = True
+        if mask_kind == "float":
+            attn_mask = torch.zeros_like(blocked, dtype=query.dtype).masked_fill(
+                blocked, float("-inf")
+            )
+            reference_mask = attn_mask.masked_fill(causal_mask, float("-inf"))
+        elif mask_kind == "per_head":
+            attn_mask = blocked.expand(4, -1, -1).clone()
+            attn_mask[1, -1, 1] = False
+            reference_mask = attn_mask | causal_mask
+        else:
+            attn_mask = blocked
+            reference_mask = attn_mask | causal_mask
+
+    expected, expected_weights = scaled_dot_product_attention(
+        query,
+        key,
+        value,
+        key_padding_mask=key_padding_mask,
+        attn_mask=reference_mask,
+        need_weights=True,
+    )
+    actual, weights = scaled_dot_product_attention(
+        query,
+        key,
+        value,
+        key_padding_mask=key_padding_mask,
+        attn_mask=attn_mask,
+        need_weights=need_weights,
+        is_causal=True,
+    )
+
+    allclose(actual, expected, atol=1e-6)
+
+    if need_weights:
+        allclose(weights, expected_weights, atol=1e-6)
+    else:
+        assert weights is None
+
+
 def create_qkv(
     batch_size: int,
     max_query_length: int,

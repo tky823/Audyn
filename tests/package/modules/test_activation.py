@@ -3,12 +3,15 @@ from typing import Optional, Tuple
 import pytest
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from audyn_test import allclose
 
 from audyn.modules.activation import (
+    ExclusiveMultiheadAttention,
     ExtrapolatablePositionalMultiheadAttention,
     PartialRotaryPositionalMultiheadAttention,
     RelativePositionalMultiheadAttention,
+    RotaryPositionalExclusiveMultiheadAttention,
     RotaryPositionalMultiheadAttention,
     SlidingWindowMultiheadAttention,
     TrainableAbsolutePositionalMultiheadAttention,
@@ -1110,6 +1113,118 @@ def test_sliding_window_attn(
         attn_weights = attn_weights.masked_fill(padding_mask, 0)
 
         allclose(swa_attn_weights, attn_weights, atol=1e-7)
+
+
+@pytest.mark.skipif(
+    not hasattr(F, "scaled_dot_product_attention"),
+    reason="torch >= 2.0 is required.",
+)
+@pytest.mark.parametrize("batch_first", [True, False])
+@pytest.mark.parametrize("need_weights", [True, False])
+@pytest.mark.parametrize("use_masks", [True, False])
+@pytest.mark.parametrize(
+    "attention_class", [ExclusiveMultiheadAttention, RotaryPositionalExclusiveMultiheadAttention]
+)
+def test_causal_exclusive_attention(batch_first, need_weights, use_masks, attention_class):
+    torch.manual_seed(0)
+
+    module = attention_class(8, 2, batch_first=batch_first)
+    shape = (2, 4, 8) if batch_first else (4, 2, 8)
+    query, key, value = (torch.randn(shape) for _ in range(3))
+    causal_mask = torch.ones(4, 4, dtype=torch.bool).triu(1)
+    attn_mask = None
+    padding_mask = None
+    reference_mask = causal_mask
+
+    module.eval()
+
+    if use_masks:
+        attn_mask = torch.zeros(4, 4, dtype=torch.bool)
+        attn_mask[-1, 1] = True
+        reference_mask = causal_mask | attn_mask
+        padding_mask = torch.zeros(2, 4, dtype=torch.bool)
+        padding_mask[0, -1] = True
+
+    expected, expected_weights = module(
+        query,
+        key,
+        value,
+        attn_mask=reference_mask,
+        key_padding_mask=padding_mask,
+        need_weights=True,
+        average_attn_weights=False,
+    )
+    actual, weights = module(
+        query,
+        key,
+        value,
+        attn_mask=attn_mask,
+        key_padding_mask=padding_mask,
+        need_weights=need_weights,
+        average_attn_weights=False,
+        is_causal=True,
+    )
+
+    allclose(actual, expected, atol=1e-6)
+
+    if need_weights:
+        allclose(weights, expected_weights, atol=1e-6)
+        assert torch.count_nonzero(weights.masked_select(causal_mask)) == 0
+    else:
+        assert weights is None
+
+
+@pytest.mark.parametrize("batch_first", [True, False])
+@pytest.mark.parametrize("share_heads", [True, False])
+@pytest.mark.parametrize("need_weights", [True, False])
+def test_rotary_positional_exclusive_attn(batch_first, share_heads, need_weights):
+    torch.manual_seed(0)
+
+    module = RotaryPositionalExclusiveMultiheadAttention(
+        8, 2, batch_first=batch_first, share_heads=share_heads
+    )
+    reference = RotaryPositionalMultiheadAttention(8, 2, batch_first=True, share_heads=share_heads)
+    reference.load_state_dict(module.state_dict())
+
+    with torch.no_grad():
+        reference.out_proj.weight.copy_(torch.eye(8))
+        reference.out_proj.bias.zero_()
+
+    query, key, value = (torch.randn(2, 4, 8) for _ in range(3))
+    attended, expected_weights = reference(query, key, value, average_attn_weights=False)
+    projected_value = F.linear(value, module.in_proj_weight[16:], module.in_proj_bias[16:])
+    direction = F.normalize(projected_value.reshape(2, 4, 2, 4), dim=-1)
+    attended = attended.reshape(2, 4, 2, 4)
+    component = (attended * direction).sum(dim=-1, keepdim=True)
+    expected = module.out_proj((attended - component * direction).reshape(2, 4, 8))
+
+    if not batch_first:
+        query, key, value = (x.transpose(0, 1) for x in (query, key, value))
+        expected = expected.transpose(0, 1)
+
+    actual, weights = module(
+        query, key, value, need_weights=need_weights, average_attn_weights=False
+    )
+
+    allclose(actual, expected, atol=1e-6)
+
+    if need_weights:
+        allclose(weights, expected_weights, atol=1e-6)
+    else:
+        assert weights is None
+
+
+@pytest.mark.parametrize("batch_first", [True, False])
+@pytest.mark.parametrize("lengths", [(1, 5, 5), (3, 1, 1), (3, 3, 2)])
+def test_rotary_positional_exclusive_attn_invalid_lengths(batch_first, lengths):
+    module = RotaryPositionalExclusiveMultiheadAttention(8, 2, batch_first=batch_first)
+    inputs = [torch.randn(2, length, 8) for length in lengths]
+
+    if not batch_first:
+        inputs = [x.transpose(0, 1) for x in inputs]
+
+    with pytest.raises(ValueError, match="same sequence length"):
+        module(*inputs)
 
 
 def create_qkv(
