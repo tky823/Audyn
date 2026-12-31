@@ -28,8 +28,10 @@ namespace {
     template <typename scalar_t, int scan_threads_per_block>
     __global__ void forward_kernel(const scalar_t *input, const scalar_t *delta, const scalar_t *a,
                                    const scalar_t *b, const scalar_t *c, const scalar_t *d,
-                                   scalar_t *output, scalar_t *last_states, int64_t num_features,
-                                   int64_t num_states, int64_t timesteps, int64_t num_chunks) {
+                                   scalar_t *output, scalar_t *last_states,
+                                   const scalar_t *initial_state, scalar_t *last_state,
+                                   int64_t num_features, int64_t num_states, int64_t timesteps,
+                                   int64_t num_chunks) {
         constexpr int kChunk = scan_threads_per_block;
         using Scan = cub::BlockScan<Affine<scalar_t>, scan_threads_per_block>;
         __shared__ typename Scan::TempStorage storage;
@@ -47,19 +49,18 @@ namespace {
             scalar_t sum = valid ? d[feature_index] * _input : scalar_t(0);
 
             for (int64_t state_index = 0; state_index < num_states; ++state_index) {
-                __syncthreads();
-
                 const scalar_t initial =
                     chunk == 0
-                        ? scalar_t(0)
+                        ? initial_state[(batch_index * num_features + feature_index) * num_states +
+                                        state_index]
                         : last_states[chunk_offset + (chunk - 1) * num_states + state_index];
                 const int64_t bc_offset =
                     (batch_index * num_states + state_index) * timesteps + timestep;
-                const scalar_t coefficient = a[feature_index * num_states + state_index];
+                const scalar_t _a = a[feature_index * num_states + state_index];
                 Affine<scalar_t> item{scalar_t(1), scalar_t(0)};
 
                 if (valid) {
-                    item = {exp(step * coefficient), step * b[bc_offset] * _input};
+                    item = {exp(step * _a), step * b[bc_offset] * _input};
                 }
 
                 Affine<scalar_t> prefix;
@@ -75,6 +76,10 @@ namespace {
 
                 if (thread_index == chunk_size - 1) {
                     last_states[chunk_offset + chunk * num_states + state_index] = hidden_state;
+
+                    if (chunk == num_chunks - 1)
+                        last_state[(batch_index * num_features + feature_index) * num_states +
+                                   state_index] = hidden_state;
                 }
 
                 __syncthreads();
@@ -92,11 +97,12 @@ namespace {
     __global__ void backward_kernel(const scalar_t *grad_output, const scalar_t *input,
                                     const scalar_t *delta, const scalar_t *a, const scalar_t *b,
                                     const scalar_t *c, const scalar_t *d,
-                                    const scalar_t *last_states, scalar_t *grad_carry,
-                                    scalar_t *grad_input, scalar_t *grad_delta, scalar_t *grad_a,
-                                    scalar_t *grad_b, scalar_t *grad_c, scalar_t *grad_d,
-                                    int64_t num_features, int64_t num_states, int64_t timesteps,
-                                    int64_t num_chunks) {
+                                    const scalar_t *last_states, const scalar_t *initial_state,
+                                    const scalar_t *grad_last_state, scalar_t *grad_initial_state,
+                                    scalar_t *grad_carry, scalar_t *grad_input,
+                                    scalar_t *grad_delta, scalar_t *grad_a, scalar_t *grad_b,
+                                    scalar_t *grad_c, scalar_t *grad_d, int64_t num_features,
+                                    int64_t num_states, int64_t timesteps, int64_t num_chunks) {
         constexpr int kChunk = scan_threads_per_block;
         using Scan = cub::BlockScan<Affine<scalar_t>, scan_threads_per_block>;
         using Reduce = cub::BlockReduce<scalar_t, scan_threads_per_block>;
@@ -130,11 +136,12 @@ namespace {
             for (int64_t state_index = 0; state_index < num_states; ++state_index) {
                 __syncthreads();
 
-                const scalar_t coefficient = a[feature_index * num_states + state_index];
+                const scalar_t _a = a[feature_index * num_states + state_index];
                 const int64_t bc_offset = (batch_index * num_states + state_index) * timesteps;
                 const scalar_t initial =
                     chunk == 0
-                        ? scalar_t(0)
+                        ? initial_state[(batch_index * num_features + feature_index) * num_states +
+                                        state_index]
                         : last_states[chunk_offset + (chunk - 1) * num_states + state_index];
 
                 // Recompute this chunk's states from its saved boundary state.
@@ -144,9 +151,8 @@ namespace {
                 if (valid) {
                     const int64_t forward_offset = input_offset + forward_timestep;
                     const scalar_t step = delta[forward_offset];
-                    forward_item = {
-                        exp(step * coefficient),
-                        step * b[bc_offset + forward_timestep] * input[forward_offset]};
+                    forward_item = {exp(step * _a), step * b[bc_offset + forward_timestep] *
+                                                        input[forward_offset]};
                 }
 
                 Affine<scalar_t> forward_prefix;
@@ -162,16 +168,16 @@ namespace {
                 Affine<scalar_t> reverse_item{scalar_t(1), scalar_t(0)};
 
                 if (valid) {
-                    const scalar_t next_transition =
-                        reverse_timestep + 1 < timesteps
-                            ? exp(delta[reverse_offset + 1] * coefficient)
-                            : scalar_t(1);
+                    const scalar_t next_transition = reverse_timestep + 1 < timesteps
+                                                         ? exp(delta[reverse_offset + 1] * _a)
+                                                         : scalar_t(1);
                     reverse_item = {next_transition,
                                     _grad_output * c[bc_offset + reverse_timestep]};
                 }
 
-                const scalar_t next_grad =
-                    chunk == num_chunks - 1 ? scalar_t(0) : grad_carry[carry_offset + state_index];
+                const scalar_t next_grad = chunk == num_chunks - 1
+                                               ? grad_last_state[carry_offset + state_index]
+                                               : grad_carry[carry_offset + state_index];
 
                 __syncthreads();
 
@@ -187,17 +193,20 @@ namespace {
 
                 if (valid) {
                     const int64_t _bc_offset = bc_offset + reverse_timestep;
-                    const scalar_t step = delta[reverse_offset];
-                    const scalar_t transition = exp(step * coefficient);
+                    const scalar_t _delta = delta[reverse_offset];
+                    const scalar_t transition = exp(_delta * _a);
+
+                    if (reverse_timestep == 0)
+                        grad_initial_state[carry_offset + state_index] = grad * transition;
+
                     const int64_t forward_index = chunk_size - 1 - thread_index;
                     const scalar_t previous =
                         forward_index == 0 ? initial : hidden_state[forward_index - 1];
-                    _grad_a = grad * step * transition * previous;
-                    atomicAdd(grad_b + _bc_offset, grad * step * _input);
+                    _grad_a = grad * _delta * transition * previous;
+                    atomicAdd(grad_b + _bc_offset, grad * _delta * _input);
                     atomicAdd(grad_c + _bc_offset, _grad_output * hidden_state[forward_index]);
-                    _grad_input += grad * step * b[_bc_offset];
-                    _grad_delta +=
-                        grad * (coefficient * transition * previous + b[_bc_offset] * _input);
+                    _grad_input += grad * _delta * b[_bc_offset];
+                    _grad_delta += grad * (_a * transition * previous + b[_bc_offset] * _input);
                 }
 
                 const scalar_t grad_a_sum = Reduce(reduction_storage).Sum(_grad_a);
@@ -226,15 +235,16 @@ namespace {
     }
 }  // namespace
 
-std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
+std::tuple<at::Tensor, at::Tensor, at::Tensor> selective_scan_forward_cuda(
     const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-    const at::Tensor &c, const at::Tensor &d) {
+    const at::Tensor &c, const at::Tensor &d, const at::Tensor &initial_state) {
     const c10::cuda::CUDAGuard guard(input.device());
     const auto batch_size = input.size(0), num_features = input.size(1), timesteps = input.size(2);
     const auto num_states = a.size(1);
     const int scan_threads_per_block = audyn::get_scan_threads_per_block(timesteps);
     const int64_t num_chunks = (timesteps + scan_threads_per_block - 1) / scan_threads_per_block;
     auto output = torch::empty_like(input);
+    auto last_state = torch::empty_like(initial_state);
     auto last_states =
         torch::empty({batch_size, num_features, num_chunks, num_states}, input.options());
     const dim3 grid(batch_size, num_features);
@@ -246,26 +256,28 @@ std::tuple<at::Tensor, at::Tensor> selective_scan_forward_cuda(
             forward_kernel<scalar_t, ScanThreads::value><<<grid, ScanThreads::value, 0, stream>>>(
                 input.data_ptr<scalar_t>(), delta.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(),
                 b.data_ptr<scalar_t>(), c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(),
-                output.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(), num_features,
+                output.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(),
+                initial_state.data_ptr<scalar_t>(), last_state.data_ptr<scalar_t>(), num_features,
                 num_states, timesteps, num_chunks);
         });
     });
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return {output, last_states};
+    return {output, last_state, last_states};
 }
 
-std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
-selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &input,
-                             const at::Tensor &delta, const at::Tensor &a, const at::Tensor &b,
-                             const at::Tensor &c, const at::Tensor &d,
-                             const at::Tensor &last_states) {
+std::tuple<at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor, at::Tensor>
+selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &grad_last_state,
+                             const at::Tensor &input, const at::Tensor &delta, const at::Tensor &a,
+                             const at::Tensor &b, const at::Tensor &c, const at::Tensor &d,
+                             const at::Tensor &initial_state, const at::Tensor &last_states) {
     const c10::cuda::CUDAGuard guard(input.device());
     const auto batch_size = input.size(0), num_features = input.size(1), timesteps = input.size(2);
     const auto num_states = a.size(1), num_chunks = last_states.size(2);
     const int scan_threads_per_block = audyn::get_scan_threads_per_block(timesteps);
     TORCH_CHECK(num_chunks == (timesteps + scan_threads_per_block - 1) / scan_threads_per_block,
                 "last_states chunk count does not match timestep dispatch");
+    auto grad_initial_state = torch::empty_like(initial_state);
     auto grad_input = torch::empty_like(input);
     auto grad_a = torch::zeros_like(a);
     auto grad_b = torch::zeros_like(b);
@@ -283,14 +295,16 @@ selective_scan_backward_cuda(const at::Tensor &grad_output, const at::Tensor &in
                 grad_output.data_ptr<scalar_t>(), input.data_ptr<scalar_t>(),
                 delta.data_ptr<scalar_t>(), a.data_ptr<scalar_t>(), b.data_ptr<scalar_t>(),
                 c.data_ptr<scalar_t>(), d.data_ptr<scalar_t>(), last_states.data_ptr<scalar_t>(),
-                grad_carry.data_ptr<scalar_t>(), grad_input.data_ptr<scalar_t>(),
-                grad_delta.data_ptr<scalar_t>(), grad_a.data_ptr<scalar_t>(),
-                grad_b.data_ptr<scalar_t>(), grad_c.data_ptr<scalar_t>(),
-                grad_d.data_ptr<scalar_t>(), num_features, num_states, timesteps, num_chunks);
+                initial_state.data_ptr<scalar_t>(), grad_last_state.data_ptr<scalar_t>(),
+                grad_initial_state.data_ptr<scalar_t>(), grad_carry.data_ptr<scalar_t>(),
+                grad_input.data_ptr<scalar_t>(), grad_delta.data_ptr<scalar_t>(),
+                grad_a.data_ptr<scalar_t>(), grad_b.data_ptr<scalar_t>(),
+                grad_c.data_ptr<scalar_t>(), grad_d.data_ptr<scalar_t>(), num_features, num_states,
+                timesteps, num_chunks);
         });
     });
 
     C10_CUDA_KERNEL_LAUNCH_CHECK();
 
-    return {grad_input, grad_delta, grad_a, grad_b, grad_c, grad_d};
+    return {grad_input, grad_delta, grad_a, grad_b, grad_c, grad_d, grad_initial_state};
 }

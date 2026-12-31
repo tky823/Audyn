@@ -232,7 +232,7 @@ class Mamba1(nn.Module):
         c = c.transpose(1, 2)
         delta = delta.transpose(1, 2)
         a = -torch.exp(self.log_decay)
-        y = selective_scan(u, delta, a, b, c, d)
+        y, _ = selective_scan(u, delta, a, b, c, d)
         y = y.transpose(1, 2)
         y = y * F.silu(z)
         x = self.out_proj(y)
