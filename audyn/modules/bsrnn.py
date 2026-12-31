@@ -36,10 +36,10 @@ class _BandSplitModule(nn.Module, ABC):
         """Forward pass of BandSplitModule.
 
         Args:
-            input (torch.Tensor): Spectrogram-like feature of shape (*, n_bins, n_frames).
+            input (torch.Tensor): Spectrogram-like feature of shape ``(*, n_bins, n_frames)``.
 
         Returns:
-            torch.Tensor: Split feature of shape (*, embed_dim, len(bins), n_frames).
+            torch.Tensor: Split feature of shape ``(*, embed_dim, len(bins), n_frames)``.
 
         """
         bins = self.bins
@@ -88,10 +88,10 @@ class _BandMergeModule(nn.Module):
         """Forward pass of BandMergeModule.
 
         Args:
-            input (torch.Tensor): Split feature of shape  (*, embed_dim, len(bins), n_frames).
+            input (torch.Tensor): Split feature of shape  ``(*, embed_dim, len(bins), n_frames)``.
 
         Returns:
-            torch.Tensor: Spectrogram-like feature of shape (*, n_bins, n_frames).
+            torch.Tensor: Spectrogram-like feature of shape ``(*, n_bins, n_frames)``.
 
         """
         bins = self.bins
@@ -468,10 +468,10 @@ class AudioSeparatorCompatibleBandMergeModule(MultiChannelBandMergeModule):
         """Forward pass of BandMergeModule.
 
         Args:
-            input (torch.Tensor): Split feature of shape  (*, embed_dim, len(bins), n_frames).
+            input (torch.Tensor): Split feature of shape  ``(*, embed_dim, len(bins), n_frames)``.
 
         Returns:
-            torch.Tensor: Spectrogram-like feature of shape (*, n_bins, n_frames).
+            torch.Tensor: Spectrogram-like feature of shape ``(*, n_bins, n_frames)``.
 
         """
         bins = self.bins
@@ -532,10 +532,10 @@ class BandSplitBlock(nn.Module):
         """Forward pass of BandSplitBlock.
 
         Args:
-            input (torch.Tensor): Complex spectrogram of shape (*, n_bins, n_frames).
+            input (torch.Tensor): Complex spectrogram of shape ``(*, n_bins, n_frames)``.
 
         Returns:
-            torch.Tensor: Transformed feature of shape (*, embed_dim, n_frames).
+            torch.Tensor: Transformed feature of shape ``(*, embed_dim, n_frames)``.
 
         """
         assert torch.is_complex(input), "Complex spectrogram is expected."
@@ -613,10 +613,10 @@ class BandMergeBlock(nn.Module):
         """Forward pass of BandMergeBlock.
 
         Args:
-            input (torch.Tensor): Band feature of shape (*, embed_dim, n_frames).
+            input (torch.Tensor): Band feature of shape ``(*, embed_dim, n_frames)``.
 
         Returns:
-            torch.Tensor: Merged complex feature of shape (*, n_bins, n_frames).
+            torch.Tensor: Merged complex feature of shape ``(*, n_bins, n_frames)``.
 
         """
         n_bins = self.n_bins
@@ -659,10 +659,11 @@ class MultiChannelBandSplitBlock(nn.Module):
         """Forward pass of MultiChannelBandSplitBlock.
 
         Args:
-            input (torch.Tensor): Complex spectrogram of shape (*, in_channels, n_bins, n_frames).
+            input (torch.Tensor): Complex spectrogram of shape
+                ``(*, in_channels, n_bins, n_frames)``.
 
         Returns:
-            torch.Tensor: Transformed feature of shape (*, embed_dim, n_frames).
+            torch.Tensor: Transformed feature of shape ``(*, embed_dim, n_frames)``.
 
         """
         assert torch.is_complex(input), "Complex spectrogram is expected."
@@ -695,9 +696,9 @@ class MultiChannelBandMergeBlock(nn.Module):
         embed_dim (int): Embedding dimension.
         num_layers (int): Number of layers in MLP.
 
-    The implementation is based on [#luo2023music]_.
+    The implementation is based on [#luo2023music-multichannel]_.
 
-    .. [#luo2023music]
+    .. [#luo2023music-multichannel]
         Y. Luo et al., "Music source separation with band-split RNN,"
         *IEEE/ACM Transactions on Audio, Speech, and Language Processing*,
         vol. 31, pp.1893-1901, 2023.
@@ -746,10 +747,10 @@ class MultiChannelBandMergeBlock(nn.Module):
         """Forward pass of MultiChannelBandMergeBlock.
 
         Args:
-            input (torch.Tensor): Band feature of shape (*, embed_dim, n_frames).
+            input (torch.Tensor): Band feature of shape ``(*, embed_dim, n_frames)``.
 
         Returns:
-            torch.Tensor: Merged complex feature of shape (*, out_channels, n_bins, n_frames).
+            torch.Tensor: Merged complex feature of shape ``(*, out_channels, n_bins, n_frames)``.
 
         """
         out_channels = self.out_channels
