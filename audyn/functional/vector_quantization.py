@@ -5,6 +5,7 @@ import torch.nn.functional as F
 
 __all__ = [
     "quantize_vector",
+    "quantize_gumbel_vector",
     "quantize_residual_vector",
 ]
 
