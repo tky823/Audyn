@@ -18,6 +18,8 @@ Submodules
    audyn.models.clap
    audyn.models.roformer
    audyn.models.bsroformer
+   audyn.models.bsrnn
+   audyn.models.t5
    audyn.models.clip
    audyn.models.musicfm
    audyn.models.muq
