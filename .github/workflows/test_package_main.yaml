@@ -39,7 +39,7 @@ jobs:
         with:
           path: |
             ~/.cache/audyn
-            ~/.cache/audyn_test
+            ~/.cache/audyn_testing
           key: audyn-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             audyn-${{ runner.os }}-
@@ -217,7 +217,7 @@ jobs:
         with:
           path: |
             ~/.cache/audyn
-            ~/.cache/audyn_test
+            ~/.cache/audyn_testing
           key: audyn-${{ runner.os }}-${{ github.sha }}
           restore-keys: |
             audyn-${{ runner.os }}-

@@ -2,8 +2,8 @@ import os
 
 import torch
 import torch.nn as nn
-from audyn_test import allclose
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing import allclose
+from audyn_testing.utils import audyn_testing_cache_dir
 
 from audyn.models.clap import LAIONAudioEncoder2023, MicrosoftAudioEncoder2023
 from audyn.utils._github import download_file_from_github_release
@@ -13,7 +13,7 @@ def test_official_laion_audio_encoder() -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.0.5/test_official_laion-clap-htsat-fused.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
     download_file_from_github_release(url, path)
 
     data = torch.load(path, weights_only=True)
@@ -59,7 +59,7 @@ def test_official_microsoft_audio_encoder() -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.0.5/test_official_microsoft-clap-2023.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
     download_file_from_github_release(url, path)
 
     data = torch.load(

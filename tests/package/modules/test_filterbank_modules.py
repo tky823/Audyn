@@ -1,8 +1,8 @@
 import os
 
 import torch
-from audyn_test import allclose
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing import allclose
+from audyn_testing.utils import audyn_testing_cache_dir
 
 from audyn.modules.filterbanks import QuadratureSincConv1d
 from audyn.utils._github import download_file_from_github_release
@@ -12,7 +12,7 @@ def test_quadrature_sinc_conv1d() -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.3.1/test_filterbanks.pth"
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
     download_file_from_github_release(url, path)
 
     n_bins = 8

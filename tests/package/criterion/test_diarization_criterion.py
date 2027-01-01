@@ -1,7 +1,7 @@
 import pytest
 import torch
 import torch.nn as nn
-from audyn_test import allclose
+from audyn_testing import allclose
 
 from audyn.criterion.diarization import PowersetPITLoss
 

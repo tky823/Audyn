@@ -4,7 +4,7 @@ import pytest
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from audyn_test import allclose
+from audyn_testing import allclose
 
 from audyn.modules.activation import (
     ExclusiveMultiheadAttention,

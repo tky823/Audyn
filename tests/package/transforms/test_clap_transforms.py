@@ -2,8 +2,8 @@ import os
 
 import pytest
 import torch
-from audyn_test import allclose
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing import allclose
+from audyn_testing.utils import audyn_testing_cache_dir
 
 from audyn.transforms.clap import (
     LAIONAudioEncoder2023MelSpectrogram,
@@ -19,7 +19,7 @@ def test_laion_clap_transform() -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.0.5/test_official_laion-clap-htsat-fused.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
 
     download_file_from_github_release(url, path)
 
@@ -61,7 +61,7 @@ def test_laion_clap_melspectrogram(fb_dtype: torch.dtype) -> None:  # noqa: E501
     url = "https://github.com/tky823/Audyn/releases/download/v0.0.5/test_official_laion-clap-htsat-fused.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
 
     download_file_from_github_release(url, path)
 
@@ -180,7 +180,7 @@ def test_microsoft_clap_transform() -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.0.5/test_official_microsoft-clap-2023.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
 
     download_file_from_github_release(url, path)
 

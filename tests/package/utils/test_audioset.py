@@ -10,8 +10,8 @@ import torch.distributed as dist
 import torch.multiprocessing as mp
 import torchaudio
 import webdataset as wds
-from audyn_test.utils import select_random_port
-from audyn_test.utils.ddp import retry_on_file_not_found, set_ddp_environment
+from audyn_testing.utils import select_random_port
+from audyn_testing.utils.ddp import retry_on_file_not_found, set_ddp_environment
 from torch.utils.data import DataLoader
 
 from audyn.transforms.ast import AudioSpectrogramTransformerMelSpectrogram

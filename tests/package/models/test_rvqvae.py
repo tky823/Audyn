@@ -2,8 +2,8 @@ import copy
 
 import pytest
 import torch
-from audyn_test import allclose
-from audyn_test.modules.vqvae import Decoder, Encoder
+from audyn_testing import allclose
+from audyn_testing.modules.vqvae import Decoder, Encoder
 
 from audyn.models.rvqvae import RVQVAE
 from audyn.modules.rvq import ResidualVectorQuantizer

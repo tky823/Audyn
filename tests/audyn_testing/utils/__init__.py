@@ -6,11 +6,11 @@ from urllib.request import Request, urlopen
 import pytest
 
 _home_dir = os.path.expanduser("~")
-audyn_test_cache_dir = os.getenv("AUDYN_TEST_CACHE_DIR") or os.path.join(
-    _home_dir, ".cache", "audyn_test"
+audyn_testing_cache_dir = os.getenv("AUDYN_TESTING_CACHE_DIR") or os.path.join(
+    _home_dir, ".cache", "audyn_testing"
 )
 
-os.makedirs(audyn_test_cache_dir, exist_ok=True)
+os.makedirs(audyn_testing_cache_dir, exist_ok=True)
 
 
 def select_random_port() -> int:
@@ -48,10 +48,10 @@ def download_file(url: str, save_dir: str, chunk_size: int = 8192) -> str:
 
 
 def clear_cache(**kwargs) -> None:
-    """Remove cache directory by ``shutil.rmtree`` for audyn_test.
+    """Remove cache directory by ``shutil.rmtree`` for audyn_testing.
 
     Args:
         kwargs: Keyword arguments given to ``shutil.rmtree``.
 
     """
-    shutil.rmtree(audyn_test_cache_dir, **kwargs)
+    shutil.rmtree(audyn_testing_cache_dir, **kwargs)

@@ -8,7 +8,7 @@ import pytest
 import torch
 import torchaudio
 import webdataset as wds
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing.utils import audyn_testing_cache_dir
 from torch.utils.data import DataLoader
 
 from audyn.transforms.birdclef import BirdCLEF2024BaselineMelSpectrogram
@@ -87,7 +87,7 @@ def test_birdclef2024_primary_label_composer(
 
     # save dummy audio to check usage of .ogg file.
     cached_audio_dir = os.path.join(
-        audyn_test_cache_dir, "test_birdclef2024_primary_label_composer", "audio"
+        audyn_testing_cache_dir, "test_birdclef2024_primary_label_composer", "audio"
     )
     cached_path = os.path.join(cached_audio_dir, "audio.ogg")
     download_file_from_github_release(url, cached_path)

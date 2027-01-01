@@ -1,4 +1,4 @@
-_target_: audyn_test.models.DummyCNN
+_target_: audyn_testing.models.DummyCNN
 in_channels:
 out_channels:
 kernel_size:

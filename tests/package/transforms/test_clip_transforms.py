@@ -5,8 +5,8 @@ import pytest
 import torch
 import torchvision
 import torchvision.transforms.v2 as vT
-from audyn_test import allclose
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing import allclose
+from audyn_testing.utils import audyn_testing_cache_dir
 from packaging import version
 from PIL import Image
 
@@ -23,7 +23,7 @@ def test_openai_clip_transform(image: Image) -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.3.1/test_official_openai-clip.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
 
     download_file_from_github_release(url, path)
 
