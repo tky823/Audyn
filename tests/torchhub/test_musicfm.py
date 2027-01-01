@@ -1,6 +1,6 @@
 import pytest
 import torch
-from audyn_test.utils.github import retrieve_git_branch
+from audyn_testing.utils.github import retrieve_git_branch
 
 dataset_parameters = [
     "fma",

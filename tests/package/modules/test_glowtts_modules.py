@@ -7,7 +7,7 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 import torch.nn as nn
-from audyn_test import allclose
+from audyn_testing import allclose
 from omegaconf import OmegaConf
 
 from audyn.modules.glow import ActNorm1d, InvertiblePointwiseConv1d

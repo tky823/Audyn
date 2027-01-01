@@ -4,8 +4,8 @@ from urllib.request import Request, urlopen
 
 import torch
 import torchaudio
-from audyn_test import allclose
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing import allclose
+from audyn_testing.utils import audyn_testing_cache_dir
 
 from audyn.transforms.madmom import (
     MadmomMelSpectrogram,
@@ -39,7 +39,7 @@ def test_madmom_stft() -> None:
         waveform = waveform.mean(dim=0)
 
     url = "https://github.com/tky823/Audyn/releases/download/v0.4.0/test_madmom_transforms.pth"
-    path = os.path.join(audyn_test_cache_dir, "test_madmom_transforms.pth")
+    path = os.path.join(audyn_testing_cache_dir, "test_madmom_transforms.pth")
     download_file_from_github_release(url, path)
 
     data = torch.load(path, weights_only=True)
@@ -83,7 +83,7 @@ def test_madmom_spectrogram() -> None:
         waveform = waveform.mean(dim=0)
 
     url = "https://github.com/tky823/Audyn/releases/download/v0.4.0/test_madmom_transforms.pth"
-    path = os.path.join(audyn_test_cache_dir, "test_madmom_transforms.pth")
+    path = os.path.join(audyn_testing_cache_dir, "test_madmom_transforms.pth")
     download_file_from_github_release(url, path)
 
     data = torch.load(path, weights_only=True)
@@ -120,7 +120,7 @@ def test_madmom_melspectrogram() -> None:
         waveform = waveform.mean(dim=0)
 
     url = "https://github.com/tky823/Audyn/releases/download/v0.4.0/test_madmom_transforms.pth"
-    path = os.path.join(audyn_test_cache_dir, "test_madmom_transforms.pth")
+    path = os.path.join(audyn_testing_cache_dir, "test_madmom_transforms.pth")
     download_file_from_github_release(url, path)
 
     data = torch.load(path, weights_only=True)

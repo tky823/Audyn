@@ -1,6 +1,6 @@
 import pytest
 import torch
-from audyn_test import allclose
+from audyn_testing import allclose
 
 from audyn.models.soundstream import (
     Decoder,

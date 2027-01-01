@@ -2,7 +2,7 @@ import os
 import tempfile
 
 import pytest
-from audyn_test import allclose
+from audyn_testing import allclose
 from omegaconf import OmegaConf
 
 from audyn.bin.decode_musdb18 import decode_musdb18

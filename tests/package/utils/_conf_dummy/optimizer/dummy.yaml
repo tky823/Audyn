@@ -1,1 +1,1 @@
-_target_: audyn_test.utils.optim.optimizer.DummyOptimizer
+_target_: audyn_testing.utils.optim.optimizer.DummyOptimizer

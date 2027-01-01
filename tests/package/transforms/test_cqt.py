@@ -5,8 +5,8 @@ import pytest
 import torch
 import torchaudio
 import torchaudio.functional as aF
-from audyn_test import allclose
-from audyn_test.utils import download_file
+from audyn_testing import allclose
+from audyn_testing.utils import download_file
 
 from audyn.transforms.cqt import (
     ConstantQTransform,

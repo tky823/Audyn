@@ -1,7 +1,7 @@
 import pytest
 import torch
 import torch.nn.functional as F
-from audyn_test import allclose
+from audyn_testing import allclose
 
 from audyn.modules.wavenet import GatedConv1d, ResidualConvBlock1d
 

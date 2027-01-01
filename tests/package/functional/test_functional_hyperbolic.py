@@ -1,6 +1,6 @@
 import pytest
 import torch
-from audyn_test import allclose
+from audyn_testing import allclose
 
 from audyn.functional.hyperbolic import mobius_add, mobius_scalar_mul, mobius_sub
 

@@ -5,8 +5,8 @@ import hydra
 import pytest
 import torch
 import torch.nn as nn
-from audyn_test import allclose
-from audyn_test.utils import audyn_test_cache_dir
+from audyn_testing import allclose
+from audyn_testing.utils import audyn_testing_cache_dir
 from omegaconf import OmegaConf
 
 from audyn.models.bsroformer import (
@@ -207,7 +207,7 @@ def test_official_audio_separator_compatible_bsroformer() -> None:
     url = "https://github.com/tky823/Audyn/releases/download/v0.4.0/test_audio-separator_melbsroformer.pth"  # noqa: E501
 
     filename = os.path.basename(url)
-    path = os.path.join(audyn_test_cache_dir, filename)
+    path = os.path.join(audyn_testing_cache_dir, filename)
     download_file_from_github_release(url, path)
 
     model = AudioSeparatorCompatibleBandSplitRoFormer.build_from_pretrained(

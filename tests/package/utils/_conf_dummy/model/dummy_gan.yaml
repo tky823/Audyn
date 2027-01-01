@@ -1,5 +1,5 @@
 _target_: audyn.models.gan.BaseGAN
 generator:
-  _target_: audyn_test.models.DummyGenerator
+  _target_: audyn_testing.models.DummyGenerator
 discriminator:
-  _target_: audyn_test.models.DummyDiscriminator
+  _target_: audyn_testing.models.DummyDiscriminator
