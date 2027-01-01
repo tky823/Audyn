@@ -14,7 +14,7 @@ __all__ = [
     "main",
 ]
 
-__version__ = "1.0.0"
+__version__ = "1.0.1.dev0"
 
 IS_WINDOWS = sys.platform == "win32"
 
